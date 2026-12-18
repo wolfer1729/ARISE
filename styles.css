@@ -683,3 +683,15 @@ input[type="range"] { width: 100%; accent-color: var(--c1); height: 28px; }
 @media (forced-colors: active) {
   .col i, .hc, .segbar i, .bar i { forced-color-adjust: none; }
 }
+
+/* ---------- "How to connect" guides ---------- */
+.guide .manual-body { max-height: 64vh; }
+.g-state { margin: 2px 0 6px; font-size: 13px; line-height: 1.45; }
+.g-state b { color: inherit; }
+.steps { margin: 6px 0 10px; padding-left: 22px; }
+.steps li { margin: 7px 0; padding-left: 2px; line-height: 1.5; }
+.steps li::marker { color: var(--c1); font: 700 14px var(--head); }
+.url-row { display: flex; align-items: center; gap: 8px; margin: 5px 0 7px; }
+.url-row code { flex: 1; min-width: 0; padding: 5px 7px; font-size: 12px; overflow-wrap: anywhere; color: var(--text); }
+.url-row .btn { flex: none; }
+.guide .manual-body td:first-child { width: 42%; }

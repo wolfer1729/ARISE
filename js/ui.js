@@ -454,7 +454,8 @@
     if (!C.configured) {
       return panel('Friends & GitHub', `<p>Link your account with <b>GitHub</b> to back up your progress, play on several devices, and compete with friends.</p>
         <ul class="ticks"><li>Add friends by GitHub username or invite link</li><li>Leaderboards: level, weekly minutes, streak, power</li><li>See each friend’s class, rank, stats and recent training</li></ul>
-        <p class="muted small">Cloud features aren’t switched on for this copy of the app. The owner adds a free Supabase project in <code>js/config.js</code> (5 minutes, see SETUP.md). Everything else works offline right now.</p>`);
+        <p class="muted small">Cloud features aren’t switched on for this copy of the app yet. The owner sets up a free Supabase project once (about 10 minutes). Everything else works offline right now.</p>
+        <button class="btn primary block" data-a="guide" data-id="github">How to connect GitHub</button>`);
     }
     if (C.status === 'loading') return panel('Friends', '<p class="muted">Connecting to the cloud…</p>');
     if (C.status !== 'signedIn') {
@@ -462,7 +463,8 @@
         <ul class="ticks"><li>Back up and sync your progress across devices</li><li>Add friends by GitHub username</li><li>See their level, rank, class, streak and weekly training</li></ul>
         ${C.error ? `<p class="bad-t small">${esc(C.error)}</p>` : ''}
         <button class="btn gh block" data-a="ghSignIn">${GH} Continue with GitHub</button>
-        <p class="muted small">Friends see your progress card: name, level, rank, class, stats, streak and recent activities. Your food log and body weight stay private.</p>`);
+        <p class="muted small">Friends see your progress card: name, level, rank, class, stats, streak and recent activities. Your food log and body weight stay private.</p>
+        <button class="btn ghost sm" data-a="guide" data-id="github">How it works</button>`);
     }
     let h = '';
     if (C.conflict) h += conflictPanel();
@@ -567,10 +569,11 @@
         <label class="check"><input type="checkbox" name="hardcore" ${s.profile.hardcore ? 'checked' : ''}> Hardcore mode: an idle day costs 10 + 2 × level coins</label>
         <label class="check"><input type="checkbox" name="sound" ${s.profile.sound ? 'checked' : ''}> Sound effects</label>
         <button class="btn primary" type="submit">Save</button></form>`);
-      h += panel('Account', C.configured
-        ? (C.status === 'signedIn' ? `<p>${GH} Linked as <b>@${esc(C.user.login)}</b>. Progress syncs automatically.</p><button class="btn ghost" data-a="tab" data-id="friends">Open Friends</button>`
-          : `<p>Not linked. Sign in to back up your progress and add friends.</p><button class="btn gh" data-a="ghSignIn">${GH} Continue with GitHub</button>`)
-        : '<p class="muted">Cloud features are off for this copy (no Supabase config). All data lives on this device.</p>');
+      const ghGuide = '<button class="btn ghost" data-a="guide" data-id="github">How to connect</button>';
+      h += panel('GitHub account', C.configured
+        ? (C.status === 'signedIn' ? `<p>${GH} Linked as <b>@${esc(C.user.login)}</b>. Progress syncs automatically.</p><div class="row-btns wrap"><button class="btn ghost" data-a="tab" data-id="friends">Open Friends</button>${ghGuide}</div>`
+          : `<p>Not linked. Sign in to back up your progress and add friends.</p><div class="row-btns wrap"><button class="btn gh" data-a="ghSignIn">${GH} Continue with GitHub</button>${ghGuide}</div>`)
+        : `<p class="muted small">GitHub login, cloud backup and friends are off for this copy: the owner hasn’t connected a Supabase project yet. All data lives on this device. The guide shows the owner’s one-time setup and what everyone does after.</p><div class="row-btns wrap">${ghGuide.replace('ghost', 'primary')}</div>`);
       h += healthPanel();
       h += remindersPanel();
       h += panel('Your data', `<p class="muted small">${E.storageOk ? 'Saved on this device.' : '⚠ This browser is blocking storage. Progress will be lost when you close the tab. Export often.'} ${s.log.length} log entries.</p>
@@ -760,12 +763,13 @@
   }
   function healthPanel() {
     const G = A.health, H = S().health;
-    if (!G.configured) return panel('Google Health', '<p class="muted small">Automatic step and workout import is off for this copy. The owner can turn it on with a Google Cloud client ID (SETUP.md Part 4).</p>');
+    const guide = cls => `<button class="btn ${cls}" data-a="guide" data-id="google">How to connect</button>`;
+    if (!G.configured) return panel('Google Health', `<p class="muted small">Automatic step and workout import is off for this copy: the owner hasn’t added a Google Cloud client ID yet. The guide shows the owner’s one-time setup and what everyone does after.</p><div class="row-btns wrap">${guide('primary')}</div>`);
     const body = H.linked
       ? `<p class="small">${GH_I} Connected. ${H.lastSync ? `Last sync ${ago(H.lastSync)}.` : ''} ARISE syncs when you open it while Google’s sign-in is fresh (about an hour); after that, tap Sync and Google signs you straight back in.</p>
-         <div class="row-btns wrap"><button class="btn ghost" data-a="ghSync" ${G.busy ? 'disabled' : ''}>⟳ Sync now</button><button class="btn ghost" data-a="ghDisconnect">Disconnect</button></div>`
+         <div class="row-btns wrap"><button class="btn ghost" data-a="ghSync" ${G.busy ? 'disabled' : ''}>⟳ Sync now</button><button class="btn ghost" data-a="ghDisconnect">Disconnect</button>${guide('ghost')}</div>`
       : `<p class="small">Import today’s and yesterday’s steps and workouts from Google Health: your phone’s steps (through the Google Health app and Health Connect), Fitbit and Pixel Watch.</p>
-         <div class="row-btns wrap"><button class="btn primary" data-a="ghConnect">Connect Google Health</button></div>`;
+         <div class="row-btns wrap"><button class="btn primary" data-a="ghConnect">Connect Google Health</button>${guide('ghost')}</div>`;
     return panel('Google Health', body + '<p class="muted small">Read-only access to activity data. Steps count as walking outside your workouts; each workout is imported once with its intensity taken from your average heart rate. Don’t also log the same steps by hand.</p>');
   }
 
@@ -979,6 +983,86 @@
     setTimeout(() => el.classList.add('out'), 2800);
     setTimeout(() => el.remove(), 3300);
   }
+  /* ----- "How to connect" guides for GitHub and Google Health, shown as System windows.
+     The links in them are this copy's real address, so the owner can paste them straight into
+     Supabase / GitHub / Google Cloud. ----- */
+  function appLinks() {
+    const web = /^https?:$/.test(location.protocol);
+    const origin = web ? location.origin : 'https://<your-username>.github.io';
+    return { origin, app: web ? origin + location.pathname.replace(/index\.html$/, '') : origin + '/ARISE/', web };
+  }
+  const urlRow = t => `<span class="url-row"><code>${esc(t)}</code><button class="btn sm ghost" data-a="copyText" data-t="${esc(t)}" aria-label="Copy ${esc(t)}">Copy</button></span>`;
+  const guideState = (ok, text) => `<p class="g-state ${ok ? 'good-t' : 'warn-t'}">${ok ? '✔' : '⚠'} ${text}</p>`;
+  function connectGuide(kind) {
+    const { origin, app, web } = appLinks();
+    const where = web && !/\.github\.io$/.test(location.hostname)
+      ? `<p class="muted">These links use the address you opened ARISE from (<code>${esc(origin)}</code>). If you and your friends use the GitHub Pages address, use that one instead.</p>` : '';
+    let title, html;
+    if (kind === 'google') {
+      const G = A.health, H = S().health;
+      title = 'Connect Google Health';
+      html = (!G.configured ? guideState(false, 'Not set up in this copy yet. The app owner does <b>Part B</b> once (about 15 minutes). After that, everyone on the test-user list just does <b>Part A</b>.')
+        : H.linked ? guideState(true, 'Connected. Steps and workouts import automatically; tap <b>⟳ Sync</b> any time.')
+        : guideState(true, 'This copy is ready. Make sure the owner added your Google account as a test user, then do <b>Part A</b>.')) + `
+      <h3>A · Connect your Google account (everyone)</h3>
+      <ol class="steps">
+        <li>Ask the app owner to add your Gmail address as a <b>test user</b> (Part B, step 4). Without it, Google says “Access blocked”.</li>
+        <li>On your phone, install the <b>Google Health</b> app (or use a Fitbit / Pixel Watch) and let it sync once. On Android, turn on <b>Health Connect</b> so the phone’s own step count flows in. (Google Fit’s API shuts down at the end of 2026, so ARISE reads Google Health instead.)</li>
+        <li>In ARISE tap <b>Log → Train → Connect</b>, or <b>Journal → Settings → Google Health → Connect Google Health</b>.</li>
+        <li>Choose a <b>personal</b> Google account (work and school accounts aren’t supported). If Google says it hasn’t verified the app, tap <b>Continue</b>, then allow read access to activity and fitness data.</li>
+        <li>You land back in ARISE and today’s and yesterday’s steps and workouts import straight away. Later it syncs when you open the app, or tap <b>⟳ Sync</b>.</li>
+      </ol>
+      <p>Read-only: ARISE never changes your Google data and keeps what it imports on this device. Each workout is imported once; steps outside workouts count as walking, so don’t also log them by hand.</p>
+      <h3>B · One-time setup (app owner)</h3>
+      <ol class="steps">
+        <li>Open <b>console.cloud.google.com</b> → project picker → <b>New project</b> (for example “arise”).</li>
+        <li><b>APIs &amp; Services → Library</b>: search <b>Google Health API</b> → <b>Enable</b>.</li>
+        <li><b>Google Auth Platform → Branding</b>: app name ARISE, your support email, and home page ${urlRow(app)}</li>
+        <li><b>Audience</b>: user type <b>External</b>, publishing status <b>Testing</b>. Under <b>Test users</b>, add the Gmail address of everyone who will connect (up to 100).</li>
+        <li><b>Data Access → Add or remove scopes</b>: add ${urlRow(G.scope)}</li>
+        <li><b>Clients → Create client → Web application</b>.<br>Authorized JavaScript origin: ${urlRow(origin)}Authorized redirect URI (exactly this, with the trailing slash): ${urlRow(app)}</li>
+        <li>Copy the <b>Client ID</b> (it ends in <code>.apps.googleusercontent.com</code>) into <code>js/config.js</code> as <code>googleClientId</code>. No client secret is needed; the client ID is safe to publish.</li>
+        <li>Bump <code>VERSION</code> in <code>sw.js</code>, commit and push, then open ARISE twice so the update loads.</li>
+      </ol>${where}
+      <h3>If something goes wrong</h3>
+      <table><tbody>
+        <tr><td>Google says <code>redirect_uri_mismatch</code></td><td>The redirect URI in the Google client must match the app address exactly, trailing slash and capitals included.</td></tr>
+        <tr><td>“Access blocked” or “app has not completed verification”</td><td>Add that Google account under <b>Audience → Test users</b>.</td></tr>
+        <tr><td>Connected, but no steps arrive</td><td>Open the Google Health (or Fitbit) app on the phone so it syncs, then tap <b>⟳ Sync</b>.</td></tr>
+      </tbody></table>`;
+    } else {
+      title = 'Connect GitHub';
+      html = (!C.configured ? guideState(false, 'Not set up in this copy yet. The app owner does <b>Part B</b> once (about 10 minutes). After that, everyone just does <b>Part A</b>.')
+        : C.status === 'signedIn' ? guideState(true, `Linked as <b>@${esc(C.user.login)}</b>. Nothing else to do.`)
+        : guideState(true, 'This copy is ready. You only need <b>Part A</b>.')) + `
+      <h3>A · Link your account (everyone)</h3>
+      <ol class="steps">
+        <li>Open the <b>Friends</b> tab (or <b>Journal → Settings → GitHub account</b>) and tap <b>Continue with GitHub</b>.</li>
+        <li>Sign in to GitHub (a free account from github.com is fine) and tap <b>Authorize</b>.</li>
+        <li>You come back to ARISE signed in. Your progress uploads and keeps syncing. On another device, sign in the same way to restore it; if both devices have progress, ARISE asks which save to keep.</li>
+        <li>Add friends in <b>Friends</b> by GitHub username (they must have signed in once), or tap <b>Copy invite link</b> and send it to them.</li>
+      </ol>
+      <p>Friends see your name, level, rank, class, stats, streak and recent training. Your food log, body metrics, coins and settings stay private.</p>
+      <h3>B · One-time setup (app owner)</h3>
+      <ol class="steps">
+        <li>Sign up at <b>supabase.com</b> (the free plan is enough) → <b>New project</b>.</li>
+        <li>Supabase → <b>SQL Editor → New query</b>: paste the whole file <code>supabase/schema.sql</code> from the ARISE repository → <b>Run</b>.</li>
+        <li>GitHub → <b>Settings → Developer settings → OAuth Apps → New OAuth App</b>.<br>Homepage URL: ${urlRow(app)}Authorization callback URL: <code>https://&lt;project-ref&gt;.supabase.co/auth/v1/callback</code> (Supabase shows this exact link on its GitHub provider page). Then tap <b>Generate a new client secret</b>.</li>
+        <li>Supabase → <b>Authentication → Sign In / Providers → GitHub</b>: turn it on, paste the <b>Client ID</b> and <b>Client Secret</b>, save.</li>
+        <li>Supabase → <b>Authentication → URL Configuration</b>: set <b>Site URL</b> and add a <b>Redirect URL</b>, both: ${urlRow(app)}</li>
+        <li>Supabase → <b>Project Settings → API Keys</b>: copy the <b>Project URL</b> and the <b>anon / publishable</b> key into <code>js/config.js</code> as <code>supabaseUrl</code> and <code>supabaseAnonKey</code>. Both are safe to publish. Never use the <b>service_role / secret</b> key.</li>
+        <li>Bump <code>VERSION</code> in <code>sw.js</code>, commit and push, then open ARISE twice. The Friends tab now shows <b>Continue with GitHub</b>.</li>
+      </ol>${where}
+      <h3>If something goes wrong</h3>
+      <table><tbody>
+        <tr><td>Sign-in ends on a Supabase error page</td><td>The app address isn’t in Supabase <b>Redirect URLs</b>, or the GitHub callback URL is wrong.</td></tr>
+        <tr><td>“No ARISE player with that GitHub username”</td><td>Your friend hasn’t signed in with GitHub yet. Send them your invite link.</td></tr>
+        <tr><td>Sync error mentioning “row-level security”</td><td>Run <code>supabase/schema.sql</code> again.</td></tr>
+      </tbody></table>`;
+    }
+    sysWin({ cls: 'manual guide', title, ok: 'Got it', html: `<div class="manual-body">${html}</div>` });
+  }
+
   function manual() {
     const ex = ['soda', 'chips', 'burger', 'pizza', 'friedchk', 'donut', 'samosa', 'beer'].map(id => {
       const f = A.JUNK_BY_ID[id];
@@ -1013,9 +1097,11 @@
       <h3>8 · Body metrics and goals</h3>
       <p>Log weight, waist and resting heart rate from Log → Recover or Journal → Body. One check-in a week pays ${A.BODY_WEEKLY_REWARD} coins. Set a goal for any metric: reaching it pays ${A.METRICS.weight.goalReward} coins (weight) or ${A.METRICS.waist.goalReward} (waist, resting HR). Milestones on the way (2, 5 and 10 kg moved, half-way, a smaller waist, a calmer heart) grant titles. Body data never appears on friends’ screens.</p>
       <h3>9 · Google Health</h3>
-      <p>If this copy has it set up, connect Google Health (Log → Train) to import today’s and yesterday’s steps and workouts from your phone, Fitbit or Pixel Watch. Workouts get their intensity from your average heart rate; steps outside workouts count as walking. Entries are marked “Google Health”.</p>
-      <h3>10 · Reminders</h3>
-      <p>Turn them on in Journal → Settings: a streak warning if you haven’t trained by your chosen hour, a Daily Quest nudge, and an alert when a friend passes you on the weekly leaderboard. Without a push server they work while ARISE is open; with one (SETUP.md Part 3) they arrive even when it is closed.</p></div>`,
+      <p>If this copy has it set up, connect Google Health (Log → Train) to import today’s and yesterday’s steps and workouts from your phone, Fitbit or Pixel Watch. Workouts get their intensity from your average heart rate; steps outside workouts count as walking. Entries are marked “Google Health”. Step-by-step setup: Journal → Settings → Google Health → How to connect.</p>
+      <h3>10 · GitHub and friends</h3>
+      <p>Sign in with GitHub (Friends tab) to back up your progress, use several devices and add friends. Step-by-step setup: Journal → Settings → GitHub account → How to connect.</p>
+      <h3>11 · Reminders</h3>
+      <p>Turn them on in Journal → Settings: a streak warning if you haven’t trained by your chosen hour, a Daily Quest nudge, and an alert when a friend passes you on the weekly leaderboard. Without a push server they work while ARISE is open; with one (set up by the app owner, see SETUP.md Part 3 in the repository) they arrive even when it is closed.</p></div>`,
     });
   }
 
@@ -1168,6 +1254,12 @@
   };
   H.remOff = async () => { await A.reminders.disable(); toast('Reminders are off'); };
   H.remTest = async () => { if (!(await A.reminders.test())) toast('Could not show a notification. Check your browser settings.', 'bad'); };
+  H.guide = el => connectGuide(el.dataset.id);
+  H.copyText = async el => {
+    const t = el.dataset.t;
+    try { await navigator.clipboard.writeText(t); toast('Copied', 'good'); }
+    catch (e) { prompt('Copy this:', t); }
+  };
   H.copyInvite = async () => {
     const link = C.inviteLink();
     try { await navigator.clipboard.writeText(link); toast('Invite link copied', 'good'); }

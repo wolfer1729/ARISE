@@ -11,7 +11,7 @@
   const TOKEN_KEY = 'arise.gh.token', STATE_KEY = 'arise.gh.state';
   const AUTO_EVERY = 15 * 60e3;
 
-  const G = (A.health = { configured: !!cfg.googleClientId, busy: false, error: null, onChange: null, onResult: null });
+  const G = (A.health = { configured: !!cfg.googleClientId, scope: SCOPE, busy: false, error: null, onChange: null, onResult: null });
   const E = () => A.engine, U = () => A.util;
   const changed = () => { if (G.onChange) G.onChange(); };
 

@@ -3,7 +3,7 @@
 A leveling-system RPG for real life. Every workout, sport or walk earns **coins and XP**. Junk food **costs coins**. Spend coins on **weapons, artifacts, items and auras**. The System decides your **class**, **level** and **rank** from what you actually do.
 
 - **100% offline on your device.** It's an installable PWA: no build step, no server, no tracking. Your save lives in the browser's local storage.
-- **Optional GitHub login** for cloud backup, multi-device sync and **friends with leaderboards** (free Supabase backend, see [SETUP.md](SETUP.md)).
+- **Optional GitHub login** for cloud backup, multi-device sync and **friends with leaderboards** (free Supabase backend). Step-by-step setup guides for GitHub and Google Health are built into the app: **Journal → Settings → How to connect** (full details in [SETUP.md](SETUP.md)).
 - **Hosted from git.** Push to GitHub and turn on GitHub Pages. That's the whole deployment.
 - **Arcane "System window" interface:** ornate frames with rune sigils, gem crests and a turning rune circle, plus an animated background, all tinted by your aura colour.
 
