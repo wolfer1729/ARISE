@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050912">
+  <meta name="description" content="ARISE: a leveling-system fitness RPG. Train to earn coins and XP, avoid junk food, gear up, clear Rifts and rank up.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>ARISE</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <button class="brand" data-a="tab" data-id="status" aria-label="ARISE home">ARISE</button>
+      <div class="top-right">
+        <span class="chip streak-chip" id="top-streak" data-tip="Current streak"></span>
+        <span class="chip coin-chip" id="top-coins" data-tip="Coins"></span>
+        <button class="icon-btn" data-a="tab" data-id="journal" aria-label="Journal, achievements and settings">☰</button>
+        <button class="icon-btn" data-a="manual" aria-label="System manual">?</button>
+      </div>
+    </header>
+
+    <main id="view" tabindex="-1"></main>
+
+    <nav class="tabbar" aria-label="Main">
+      <button data-a="tab" data-id="status"><span class="ti">◈</span><span>Status</span></button>
+      <button data-a="tab" data-id="quests"><span class="ti">✦</span><span>Quests</span><i class="dot" id="quest-dot" hidden></i></button>
+      <button data-a="tab" data-id="log" class="tab-log" aria-label="Log activity or food"><span class="ti">+</span></button>
+      <button data-a="tab" data-id="friends"><span class="ti">⚑</span><span>Friends</span><i class="dot" id="friend-dot" hidden></i></button>
+      <button data-a="tab" data-id="shop"><span class="ti">⚔</span><span>Shop</span></button>
+    </nav>
+  </div>
+
+  <div id="sheet-root"></div>
+  <div id="ob-root"></div>
+  <div id="win-root"></div>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="tip" role="tooltip" hidden></div>
+  <input type="file" id="import-file" accept="application/json,.json" hidden>
+
+  <noscript><p style="padding:24px;color:#fff">ARISE needs JavaScript to run.</p></noscript>
+
+  <script src="js/data.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/config.js"></script>
+  <script src="vendor/supabase.js"></script>
+  <script src="js/cloud.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,756 @@
+/* ARISE — game engine: state, formulas, actions. No DOM access here. */
+(function (A) {
+  'use strict';
+
+  const SAVE_KEY = 'arise.save.v1';
+  const LEGACY_SAVE_KEY = 'ascend.save.v1'; // saves from before the app was renamed
+  const MAX_LEVEL = 100;
+  const STREAK_MIN = 20;          // active minutes needed for a day to count toward the streak
+  const EP_BANDS = [[80, 1], [160, 0.5], [Infinity, 0.2]]; // daily diminishing returns on effort
+  const XP_PER_EP = 6;
+
+  /* ---------- utilities ---------- */
+  const U = (A.util = {
+    dayKey(d = new Date()) {
+      const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), da = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${da}`;
+    },
+    parseDay(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); },
+    addDays(k, n) { const d = U.parseDay(k); d.setDate(d.getDate() + n); return U.dayKey(d); },
+    weekKey(d = new Date()) {
+      const x = typeof d === 'string' ? U.parseDay(d) : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); // back to Monday
+      return U.dayKey(x);
+    },
+    uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); },
+    clamp(v, a, b) { return Math.max(a, Math.min(b, v)); },
+    hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; },
+    esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); },
+    fmt(n) { return Math.round(n).toLocaleString('en-US'); },
+    signed(n) { n = Math.round(n); return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US'); },
+    pct(f) { return Math.round(f * 100) + '%'; },
+  });
+
+  const E = (A.engine = {});
+  let S = null;
+  const listeners = [];
+  E.on = fn => listeners.push(fn);
+  function emit(evt) { listeners.forEach(fn => { try { fn(evt); } catch (e) { console.error(e); } }); }
+
+  /* ---------- state ---------- */
+  function fresh() {
+    return {
+      v: 1,
+      createdAt: Date.now(),
+      profile: { name: '', weight: 70, hardcore: true, sound: true, aura: 'azure', title: null, onboarded: false },
+      coins: 0,
+      xp: 0,
+      rankIdx: 0,
+      statXP: { STR: 0, AGI: 0, END: 0, VIT: 0, MND: 0 },
+      alloc: { STR: 0, AGI: 0, END: 0, VIT: 0, MND: 0 },
+      owned: {},
+      equip: { weapon: null, artifacts: [] },
+      bag: {},
+      effects: { elixir: 0, cheat: 0 },
+      auras: { azure: true },
+      log: [],
+      days: {},
+      lastSettled: null,
+      bestStreak: 0,
+      shieldWeek: null,
+      rift: null,
+      riftsCleared: 0,
+      ach: {},
+      stats: { totalMinutes: 0, activities: 0, maxHit: 0, longest: 0, cats: {}, early: false, night: false },
+    };
+  }
+  function fill(target, def) {
+    for (const k in def) {
+      if (target[k] === undefined || target[k] === null && def[k] !== null) target[k] = def[k];
+      else if (def[k] && typeof def[k] === 'object' && !Array.isArray(def[k]) && typeof target[k] === 'object') fill(target[k], def[k]);
+    }
+    return target;
+  }
+
+  // Fingerprint of the state without its timestamp, so updatedAt only moves on real changes
+  // (cloud sync compares updatedAt between devices).
+  let lastBody = '';
+  const bodyOf = s => JSON.stringify(Object.assign({}, s, { updatedAt: 0 }));
+
+  E.load = function () {
+    E.storageOk = true;
+    try {
+      const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem(LEGACY_SAVE_KEY);
+      S = raw ? fill(JSON.parse(raw), fresh()) : fresh();
+    } catch (e) {
+      S = fresh();
+      E.storageOk = false;
+    }
+    E.state = S;
+    lastBody = bodyOf(S);
+    reindex();
+  };
+  E.save = function () {
+    const body = bodyOf(S);
+    if (body === lastBody) return;
+    lastBody = body;
+    S.updatedAt = Date.now();
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); E.storageOk = true; }
+    catch (e) { E.storageOk = false; }
+    emit({ type: 'saved' });
+  };
+  // Swap in a whole save (cloud restore). Keeps its updatedAt and does not trigger a push.
+  E.replaceState = function (obj) {
+    if (!obj || obj.v !== 1 || !Array.isArray(obj.log)) throw new Error('Not an ARISE save');
+    S = fill(JSON.parse(JSON.stringify(obj)), fresh());
+    E.state = S;
+    reindex();
+    lastBody = bodyOf(S);
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { E.storageOk = false; }
+    E.settle();
+    emit({ type: 'change' });
+  };
+
+  /* ---------- daily index (derived from the log) ---------- */
+  let idx = {};
+  function blankDay() {
+    return { min: 0, raw: 0, ep: 0, kcal: 0, xp: 0, coins: 0, junk: 0, junkPenalty: 0, healthy: 0, healthyCoins: 0, steps: 0, hard: 0, acts: 0, entries: 0,
+      cat: { strength: 0, cardio: 0, sports: 0, mind: 0, life: 0 } };
+  }
+  function addToIndex(e) {
+    const d = idx[e.day] || (idx[e.day] = blankDay());
+    if (e.t === 'act') {
+      d.min += e.min; d.raw += e.raw; d.ep += e.ep; d.kcal += e.kcal; d.xp += e.xp; d.coins += e.coins;
+      d.cat[e.cat] = (d.cat[e.cat] || 0) + e.min; d.acts++; d.entries++;
+      if (e.steps) d.steps += e.steps;
+      else if (e.actId === 'walking' || e.actId === 'hiking') d.steps += Math.round(e.min * 100);
+      if ((e.inten === 'hard' || e.inten === 'max') && e.min >= 20) d.hard++;
+    } else if (e.t === 'junk') {
+      d.junk++; d.junkPenalty += e.penalty; d.coins -= e.penalty; d.entries++;
+    } else if (e.t === 'food') {
+      d.healthy++; d.healthyCoins += e.coins; d.coins += e.coins; d.xp += e.xp || 0; d.entries++;
+    } else if (e.t === 'sys') {
+      d.coins += e.coins || 0; d.xp += e.xp || 0;
+    }
+  }
+  function reindex() { idx = {}; S.log.forEach(addToIndex); }
+  E.day = k => idx[k] || blankDay();
+  E.rec = k => S.days[k] || (S.days[k] = { water: 0, sleep: null, claimed: {} });
+  E.checkedIn = k => E.day(k).entries > 0 || (S.days[k] && (S.days[k].water > 0 || S.days[k].sleep != null));
+
+  /* ---------- levels ---------- */
+  E.xpToNext = L => Math.round(60 * Math.pow(L, 1.25));
+  E.levelInfo = function (xp = S.xp) {
+    let L = 1, rem = xp;
+    while (L < MAX_LEVEL && rem >= E.xpToNext(L)) { rem -= E.xpToNext(L); L++; }
+    return { level: L, into: rem, need: L >= MAX_LEVEL ? 0 : E.xpToNext(L), max: L >= MAX_LEVEL };
+  };
+  E.level = () => E.levelInfo().level;
+  E.freePoints = () => 3 * (E.level() - 1) - A.STATS.reduce((a, s) => a + S.alloc[s], 0);
+
+  /* ---------- gear & stats ---------- */
+  E.rank = () => A.RANKS[S.rankIdx];
+  E.slots = () => E.rank().slots;
+  E.bonuses = function () {
+    const b = { xp: 0, coin: 0, crit: 0, rift: 0, junk: 0, streakCap: 0, atk: 0, shield: false, noPenalty: false,
+      coinCat: {}, xpCat: {}, stats: { STR: 0, AGI: 0, END: 0, VIT: 0, MND: 0 } };
+    const gear = [S.equip.weapon, ...S.equip.artifacts].filter(Boolean).map(id => A.ITEMS[id]).filter(Boolean);
+    for (const it of gear) {
+      if (it.atk) b.atk += it.atk;
+      const p = it.perks || {};
+      ['xp', 'coin', 'crit', 'rift', 'junk', 'streakCap'].forEach(k => { if (p[k]) b[k] += p[k]; });
+      if (p.shield) b.shield = true;
+      if (p.noPenalty) b.noPenalty = true;
+      for (const c in p.coinCat || {}) b.coinCat[c] = (b.coinCat[c] || 0) + p.coinCat[c];
+      for (const c in p.xpCat || {}) b.xpCat[c] = (b.xpCat[c] || 0) + p.xpCat[c];
+      for (const s in p.stats || {}) b.stats[s] += p.stats[s];
+    }
+    return b;
+  };
+  E.trainedStat = s => Math.floor(2 * Math.sqrt(Math.max(0, S.statXP[s])));
+  E.derived = function () {
+    const b = E.bonuses();
+    const st = {};
+    A.STATS.forEach(s => (st[s] = 5 + E.trainedStat(s) + S.alloc[s] + b.stats[s]));
+    const d = {
+      b, stats: st, atk: b.atk,
+      strDmg: st.STR / 100,
+      crit: Math.min(0.5, 0.05 + st.AGI / 500 + b.crit),
+      endCoin: Math.min(0.25, st.END / 1000),
+      junkResist: Math.min(0.6, Math.min(0.3, st.VIT / 600) + b.junk),
+      mndXP: Math.min(0.25, st.MND / 1000),
+    };
+    d.power = A.STATS.reduce((a, s) => a + st[s], 0) + b.atk * 2;
+    return d;
+  };
+
+  /* ---------- class ---------- */
+  const CORE = ['STR', 'AGI', 'END', 'MND'];
+  E.classInfo = function () {
+    const L = E.level();
+    const tier = L >= A.CLASS_TIER_LEVELS[2] ? 2 : L >= A.CLASS_TIER_LEVELS[1] ? 1 : 0;
+    const total = CORE.reduce((a, k) => a + S.statXP[k], 0);
+    const shares = {};
+    CORE.forEach(k => (shares[k] = total > 0 ? S.statXP[k] / total : 0));
+    let key = 'novice';
+    if (total >= 60) {
+      const sorted = CORE.map(k => ({ k, s: shares[k] })).sort((x, y) => y.s - x.s);
+      const [a, b] = sorted, last = sorted[3];
+      if (a.s < 0.34 && a.s - last.s < 0.16) key = 'balanced';
+      else if (b.s >= 0.28 && a.s - b.s < 0.12) key = [a.k, b.k].sort((x, y) => CORE.indexOf(x) - CORE.indexOf(y)).join('+');
+      else key = a.k;
+    }
+    const def = A.CLASSES[key];
+    const perk = key === 'novice' ? 0 : key === 'balanced' ? [0.03, 0.06, 0.09][tier] : [0.05, 0.10, 0.15][tier];
+    return { key, tier, name: def.names[tier], icon: def.icon, desc: def.desc, stats: def.stats, perk, shares, total,
+      nextTierLevel: tier < 2 ? A.CLASS_TIER_LEVELS[tier + 1] : null, nextName: tier < 2 ? def.names[tier + 1] : null };
+  };
+  function primaryStat(stats) { return Object.keys(stats).sort((a, b) => stats[b] - stats[a])[0]; }
+
+  /* ---------- streak ---------- */
+  function activeDay(k) { return E.day(k).min >= STREAK_MIN || !!(S.days[k] && S.days[k].protected); }
+  function streakEndingAt(k) { let n = 0, g = 0; while (activeDay(k) && g++ < 5000) { n++; k = U.addDays(k, -1); } return n; }
+  E.streak = function () {
+    const t = U.dayKey();
+    return activeDay(t) ? streakEndingAt(t) : streakEndingAt(U.addDays(t, -1));
+  };
+  E.todayCounts = () => activeDay(U.dayKey());
+  E.streakBonus = function () { return Math.min(E.streak() * 0.01, 0.30 + E.bonuses().streakCap); };
+  E.STREAK_MIN = STREAK_MIN;
+  E.isRested = k => { const r = S.days[k]; return !!(r && r.sleep != null && r.sleep >= 7 && r.sleep <= 9.5); };
+  E.cleanRun = function () { // consecutive finished days with no junk (and a check-in)
+    let k = U.addDays(U.dayKey(), -1), n = 0, g = 0;
+    while (g++ < 3650 && E.checkedIn(k) && E.day(k).junk === 0) { n++; k = U.addDays(k, -1); }
+    return n;
+  };
+
+  /* ---------- core formulas ---------- */
+  function diminish(before, raw) {
+    let ep = 0, x = before, r = raw;
+    for (const [cap, f] of EP_BANDS) {
+      if (r <= 0) break;
+      const take = Math.min(Math.max(0, cap - x), r);
+      ep += take * f; x += take; r -= take;
+    }
+    return ep;
+  }
+
+  function resolveActivity(p) {
+    const base = A.ACT_BY_ID[p.actId];
+    if (!base) return null;
+    if (base.kind === 'custom') {
+      const stat = CORE.includes(p.customStat) ? p.customStat : 'STR';
+      const catByStat = { STR: 'strength', AGI: 'sports', END: 'cardio', MND: 'mind' };
+      return Object.assign({}, base, { name: (p.customName || '').trim().slice(0, 40) || 'Custom Activity', stats: { [stat]: 1 }, cat: catByStat[stat] });
+    }
+    return base;
+  }
+
+  // Pure calculation. Used for the live preview and for the real log.
+  E.calcActivity = function (p) {
+    const def = resolveActivity(p);
+    if (!def) return null;
+    let min, imult, steps = 0, inten = p.inten || 'moderate';
+    if (def.kind === 'steps') {
+      steps = U.clamp(Math.round(+p.steps || 0), 0, 60000);
+      min = steps / 100; imult = 1; inten = 'moderate';
+    } else {
+      min = U.clamp(Math.round(+p.minutes || 0), 1, 300);
+      imult = (A.INTENSITY_BY_ID[inten] || A.INTENSITY_BY_ID.moderate).mult;
+    }
+    const today = U.dayKey();
+    const raw = (def.met * min * imult) / 10;
+    const ep = diminish(E.day(today).raw, raw);
+    const d = E.derived(), b = d.b, cls = E.classInfo();
+    const classBonus = cls.key === 'balanced' ? cls.perk : cls.stats.includes(primaryStat(def.stats)) ? cls.perk : 0;
+    const streakB = E.streakBonus();
+    const coinMult = 1 + b.coin + (b.coinCat[def.cat] || 0) + d.endCoin + classBonus + streakB;
+    const rested = E.isRested(today) ? 0.10 : 0;
+    const elixir = S.effects.elixir > 0;
+    const debt = S.coins < 0;
+    const xpMult = (1 + b.xp + (b.xpCat[def.cat] || 0) + d.mndXP + rested) * (debt ? 0.8 : 1) * (elixir ? 2 : 1);
+    const riftOpen = S.rift && !S.rift.cleared;
+    const dmgBase = riftOpen ? Math.max(1, ep * 2 * (1 + d.strDmg) * (1 + d.atk / 100) * (1 + b.rift)) : 0;
+    const gains = {};
+    for (const s in def.stats) gains[s] = +(ep * def.stats[s]).toFixed(2);
+    return {
+      def, min, steps, inten, imult, raw, ep,
+      reduced: ep < raw - 0.01,
+      coins: Math.round(ep * coinMult), coinMult,
+      xp: Math.round(ep * XP_PER_EP * xpMult), xpMult, elixir, debt, rested,
+      kcal: Math.round(def.met * imult * (S.profile.weight || 70) * (min / 60)),
+      dmg: Math.round(dmgBase), crit: d.crit, gains,
+      breakdown: { streak: streakB, cls: classBonus, end: d.endCoin, gear: b.coin + (b.coinCat[def.cat] || 0), mnd: d.mndXP, gearXP: b.xp + (b.xpCat[def.cat] || 0) },
+    };
+  };
+
+  E.calcJunk = function (p) {
+    let def;
+    if (p.foodId === 'custom') {
+      def = { id: 'custom', name: (p.customName || '').trim().slice(0, 40) || 'Junk food', icon: '🍽️',
+        kcal: U.clamp(Math.round(+p.kcal || 0), 10, 3000), u: U.clamp(Math.round(+p.u || 5), 1, 10) };
+    } else def = A.JUNK_BY_ID[p.foodId];
+    if (!def) return null;
+    const portion = A.PORTION_BY_ID[p.portion] || A.PORTION_BY_ID.regular;
+    const d = E.derived();
+    const count = E.day(U.dayKey()).junk;
+    const binge = Math.min(1, count * 0.2);
+    const cheat = S.effects.cheat > 0;
+    const base = (def.kcal / 12) * (0.5 + def.u / 10) * portion.mult * (1 + binge);
+    const penalty = Math.max(1, Math.round(base * (1 - d.junkResist) * (cheat ? 0.5 : 1)));
+    const riftOpen = S.rift && !S.rift.cleared;
+    return { def, portion, penalty, binge, cheat, resist: d.junkResist, kcal: Math.round(def.kcal * portion.mult),
+      heal: riftOpen ? Math.round(penalty * 1.5) : 0, vitLoss: +(penalty * 0.3).toFixed(2) };
+  };
+
+  /* ---------- XP / coins ---------- */
+  function gainXP(x) {
+    if (!x) return;
+    const before = E.level();
+    S.xp = Math.max(0, S.xp + x);
+    const after = E.level();
+    if (after > before) {
+      emit({ type: 'levelup', from: before, to: after, points: 3 * (after - before) });
+      const next = A.RANKS[S.rankIdx + 1];
+      if (next && before < next.level && after >= next.level)
+        emit({ type: 'system', title: 'Rank Trial unlocked', body: `You have reached the level required for ${next.id}-Rank. Complete the Rank Trial on the Quests screen to ascend.` });
+      const cls = E.classInfo();
+      if (A.CLASS_TIER_LEVELS.some(t => t > 1 && before < t && after >= t))
+        emit({ type: 'system', title: 'Class evolution', body: `Your class has evolved into ${cls.name}. Class bonus is now +${Math.round(cls.perk * 100)}% coins.` });
+    }
+  }
+  function sysLog(kind, text, coins = 0, xp = 0, day = U.dayKey()) {
+    const e = { id: U.uid(), t: 'sys', kind, ts: Date.now(), day, text, coins: Math.round(coins), xp: Math.round(xp) };
+    S.log.push(e); addToIndex(e);
+    S.coins += e.coins; gainXP(e.xp);
+    return e;
+  }
+
+  /* ---------- rifts ---------- */
+  E.ensureRift = function () {
+    const wk = U.weekKey(new Date());
+    if (S.rift && S.rift.week === wk) return;
+    if (S.rift && !S.rift.cleared) {
+      const boss = A.BOSS_BY_ID[S.rift.boss];
+      sysLog('collapse', `The Rift collapsed. ${boss ? boss.name : 'The boss'} escaped.`, 0, 0, U.addDays(wk, -1));
+    }
+    const n = A.BOSSES.length;
+    const wIdx = Math.round(U.parseDay(wk).getTime() / (7 * 864e5));
+    const boss = A.BOSSES[((wIdx % n) + n) % n];
+    const hp = Math.round(180 * Math.pow(1 + E.level() / 8, 1.25));
+    S.rift = { week: wk, boss: boss.id, hp, max: hp, cleared: false, hits: 0, dealt: 0 };
+  };
+  E.riftReward = () => { const L = E.level(); return { coins: 80 + 15 * L, xp: 100 + 20 * L }; };
+  function damageRift(dmg) {
+    if (!S.rift || S.rift.cleared || dmg <= 0) return;
+    S.rift.hp = Math.max(0, S.rift.hp - dmg);
+    S.rift.hits++; S.rift.dealt += dmg;
+    if (S.rift.hp === 0) clearRift();
+  }
+  function clearRift() {
+    S.rift.cleared = true; S.rift.clearedAt = Date.now();
+    S.riftsCleared++;
+    const boss = A.BOSS_BY_ID[S.rift.boss];
+    const r = E.riftReward();
+    sysLog('rift', `Defeated ${boss.name}. Rift cleared.`, r.coins, r.xp);
+    let drop = null;
+    if (Math.random() < 0.35) {
+      drop = ['c_elixir', 'c_freeze', 'c_cheat', 'c_bomb'][Math.floor(Math.random() * 4)];
+      S.bag[drop] = (S.bag[drop] || 0) + 1;
+    }
+    emit({ type: 'system', title: 'Rift cleared', big: boss.icon,
+      body: `${boss.name} has fallen. Reward: +${U.fmt(r.coins)} coins, +${U.fmt(r.xp)} XP.` + (drop ? ` Loot dropped: ${A.ITEMS[drop].icon} ${A.ITEMS[drop].name}.` : '') });
+  }
+
+  /* ---------- actions ---------- */
+  function postAction() {
+    S.bestStreak = Math.max(S.bestStreak, E.streak());
+    checkAchievements();
+    E.save();
+    emit({ type: 'change' });
+  }
+
+  E.logActivity = function (p) {
+    E.ensureRift();
+    const c = E.calcActivity(p);
+    if (!c || (c.def.kind === 'steps' && c.steps < 100)) return null;
+    const today = U.dayKey();
+    let dmg = c.dmg, crit = false;
+    if (dmg > 0 && Math.random() < c.crit) { dmg *= 2; crit = true; }
+    if (c.elixir) S.effects.elixir--;
+    for (const s in c.gains) S.statXP[s] += c.gains[s];
+    const e = {
+      id: U.uid(), t: 'act', ts: Date.now(), day: today, actId: c.def.id, name: c.def.name, icon: c.def.icon, cat: c.def.cat,
+      min: +c.min.toFixed(1), steps: c.steps || undefined, inten: c.inten, raw: +c.raw.toFixed(2), ep: +c.ep.toFixed(2),
+      xp: c.xp, coins: c.coins, kcal: c.kcal, gains: c.gains, dmg, crit, riftWeek: S.rift && S.rift.week, elixir: c.elixir,
+    };
+    const wasActive = E.todayCounts();
+    S.log.push(e); addToIndex(e);
+    S.coins += e.coins;
+    const st = S.stats;
+    st.totalMinutes += e.min; st.activities++; st.maxHit = Math.max(st.maxHit, dmg); st.longest = Math.max(st.longest, e.min);
+    st.cats[e.cat] = true;
+    const h = new Date().getHours();
+    if (h < 7 && h >= 3) st.early = true;
+    if (h >= 22) st.night = true;
+    gainXP(e.xp);
+    damageRift(dmg);
+    if (!wasActive && E.todayCounts()) emit({ type: 'toast', tone: 'good', text: `🔥 Streak secured: ${E.streak()} day${E.streak() === 1 ? '' : 's'}` });
+    postAction();
+    return e;
+  };
+
+  E.logJunk = function (p) {
+    E.ensureRift();
+    const c = E.calcJunk(p);
+    if (!c) return null;
+    const today = U.dayKey();
+    const firstToday = E.day(today).junk === 0;
+    if (c.cheat) S.effects.cheat--;
+    const e = { id: U.uid(), t: 'junk', ts: Date.now(), day: today, foodId: c.def.id, name: c.def.name, icon: c.def.icon,
+      portion: c.portion.id, kcal: c.kcal, u: c.def.u, penalty: c.penalty, heal: c.heal, vitLoss: c.vitLoss, binge: c.binge, cheat: c.cheat, riftWeek: S.rift && S.rift.week };
+    S.log.push(e); addToIndex(e);
+    S.coins -= c.penalty;
+    S.statXP.VIT = Math.max(0, S.statXP.VIT - c.vitLoss);
+    if (c.heal && S.rift && !S.rift.cleared) S.rift.hp = Math.min(S.rift.max, S.rift.hp + c.heal);
+    if (firstToday) emit({ type: 'toast', tone: 'bad', text: 'Vow of Discipline broken for today' });
+    postAction();
+    return e;
+  };
+
+  E.logHealthy = function (foodId) {
+    const def = A.HEALTHY_BY_ID[foodId];
+    if (!def) return null;
+    const today = U.dayKey();
+    const coins = Math.max(0, Math.min(def.coins, A.HEALTHY_DAILY_CAP - E.day(today).healthyCoins));
+    const e = { id: U.uid(), t: 'food', ts: Date.now(), day: today, foodId, name: def.name, icon: def.icon, coins, vit: def.vit, xp: 5 };
+    S.log.push(e); addToIndex(e);
+    S.coins += coins; S.statXP.VIT += def.vit;
+    gainXP(5);
+    postAction();
+    return e;
+  };
+
+  E.setWater = function (n) { E.rec(U.dayKey()).water = U.clamp(Math.round(n), 0, 30); postAction(); };
+  E.setSleep = function (h) {
+    const r = E.rec(U.dayKey());
+    r.sleep = h == null ? null : U.clamp(Math.round(h * 2) / 2, 0, 16);
+    postAction();
+  };
+
+  E.canDelete = e => e && (e.t === 'act' || e.t === 'junk' || e.t === 'food') && e.day === U.dayKey();
+  E.deleteEntry = function (id) {
+    const i = S.log.findIndex(x => x.id === id);
+    const e = S.log[i];
+    if (!E.canDelete(e)) return false;
+    const riftLive = S.rift && !S.rift.cleared && e.riftWeek === S.rift.week;
+    if (e.t === 'act') {
+      S.coins -= e.coins; S.xp = Math.max(0, S.xp - e.xp);
+      for (const s in e.gains || {}) S.statXP[s] = Math.max(0, S.statXP[s] - e.gains[s]);
+      if (riftLive) { S.rift.hp = Math.min(S.rift.max, S.rift.hp + (e.dmg || 0)); S.rift.dealt = Math.max(0, S.rift.dealt - (e.dmg || 0)); }
+      S.stats.totalMinutes = Math.max(0, S.stats.totalMinutes - e.min);
+      S.stats.activities = Math.max(0, S.stats.activities - 1);
+    } else if (e.t === 'junk') {
+      S.coins += e.penalty; S.statXP.VIT += e.vitLoss || 0;
+      if (riftLive && e.heal) S.rift.hp = Math.max(1, S.rift.hp - e.heal);
+    } else if (e.t === 'food') {
+      S.coins -= e.coins; S.xp = Math.max(0, S.xp - (e.xp || 0)); S.statXP.VIT = Math.max(0, S.statXP.VIT - (e.vit || 0));
+    }
+    S.log.splice(i, 1);
+    reindex();
+    postAction();
+    return true;
+  };
+
+  /* ---------- daily quests ---------- */
+  const POOL = [
+    { id: 'str',    name: 'Forge the Body',    desc: 'Strength training, 15+ min',  goal: 15,   unit: 'min',   prog: d => d.cat.strength },
+    { id: 'cardio', name: 'Cardio Hunt',       desc: 'Cardio, 25+ min',             goal: 25,   unit: 'min',   prog: d => d.cat.cardio },
+    { id: 'sport',  name: 'Arena Call',        desc: 'Sports or active play, 30+ min', goal: 30, unit: 'min',  prog: d => d.cat.sports },
+    { id: 'mind',   name: 'Still Mind',        desc: 'Mind & Body, 15+ min',        goal: 15,   unit: 'min',   prog: d => d.cat.mind },
+    { id: 'steps',  name: 'Wanderer',          desc: 'Walk 7,000 steps',            goal: 7000, unit: 'steps', prog: d => d.steps },
+    { id: 'clean',  name: 'Clean Fuel',        desc: 'Log 2 healthy meals',         goal: 2,    unit: '',      prog: d => d.healthy },
+    { id: 'sleep',  name: 'Recovery Protocol', desc: 'Log 7+ hours of sleep',       goal: 1,    unit: '',      prog: (d, r) => (r.sleep != null && r.sleep >= 7 ? 1 : 0) },
+    { id: 'burn',   name: 'Furnace',           desc: 'Burn 350+ kcal',              goal: 350,  unit: 'kcal',  prog: d => d.kcal },
+    { id: 'hard',   name: 'Push the Limit',    desc: 'A Hard or Max session of 20+ min', goal: 1, unit: '',    prog: d => d.hard },
+  ];
+  E.moveGoal = () => Math.min(90, 20 + Math.floor(E.level() * 1.5));
+  E.questReward = () => { const L = E.level(); return { coins: 10 + L, xp: 20 + 2 * L }; };
+  E.clearReward = () => { const L = E.level(); return { coins: 20 + 2 * L, xp: 40 + 3 * L }; };
+  E.vowReward = () => { const L = E.level(); return { coins: 15 + L, xp: 20 + L }; };
+
+  E.quests = function (k = U.dayKey()) {
+    const d = E.day(k), r = E.rec(k);
+    r.claimed = r.claimed || {};
+    if (!r.moveGoal) r.moveGoal = E.moveGoal(); // lock the target for the day
+    if (!r.pool) r.pool = POOL[U.hash(k + (S.profile.name || '')) % POOL.length].id;
+    const pq = POOL.find(q => q.id === r.pool) || POOL[0];
+    const list = [
+      { id: 'move', name: 'Daily Training', desc: `${r.moveGoal}+ active minutes`, goal: r.moveGoal, unit: 'min', prog: d.min },
+      { id: 'water', name: 'Hydration', desc: 'Drink 8 glasses of water', goal: 8, unit: 'glasses', prog: r.water || 0 },
+      { id: pq.id, name: pq.name, desc: pq.desc, goal: pq.goal, unit: pq.unit, prog: pq.prog(d, r) },
+    ];
+    list.forEach(q => { q.done = q.prog >= q.goal; q.claimed = !!r.claimed[q.id]; });
+    const allClaimed = list.every(q => q.claimed);
+    return {
+      list,
+      clear: { done: list.every(q => q.done), claimed: !!r.claimed.clear, ready: allClaimed && !r.claimed.clear },
+      vow: { broken: d.junk > 0, settled: r.vow || null },
+    };
+  };
+  E.claimQuest = function (id, k = U.dayKey(), silent = false) {
+    const q = E.quests(k);
+    const r = E.rec(k);
+    if (id === 'clear') {
+      if (!q.clear.ready) return false;
+      const rw = E.clearReward();
+      r.claimed.clear = true;
+      sysLog('clear', 'Daily Quest complete: all objectives cleared', rw.coins, rw.xp, k);
+      if (!silent) emit({ type: 'system', title: 'Daily Quest complete', body: `All objectives cleared. Bonus: +${rw.coins} coins, +${rw.xp} XP.` });
+    } else {
+      const it = q.list.find(x => x.id === id);
+      if (!it || !it.done || it.claimed) return false;
+      const rw = E.questReward();
+      r.claimed[id] = true;
+      if (id === 'water') S.statXP.VIT += 4;
+      sysLog('quest', `Quest complete: ${it.name}`, rw.coins, rw.xp, k);
+      if (!silent) emit({ type: 'toast', tone: 'good', text: `✔ ${it.name}: +${rw.coins} coins · +${rw.xp} XP` });
+    }
+    if (!silent) postAction();
+    return true;
+  };
+
+  /* ---------- rank trials ---------- */
+  E.weekMinutes = function () { let m = 0; for (let i = 0; i < 7; i++) m += E.day(U.addDays(U.dayKey(), -i)).min; return Math.round(m); };
+  E.cleanDays7 = function () {
+    let n = 0;
+    for (let i = 0; i < 7; i++) { const k = U.addDays(U.dayKey(), -i); if (E.checkedIn(k) && E.day(k).junk === 0) n++; }
+    return n;
+  };
+  E.trial = function () {
+    const next = A.RANKS[S.rankIdx + 1];
+    if (!next) return null;
+    const t = next.trial;
+    const conds = [
+      { label: `Reach level ${next.level}`, prog: E.level(), goal: next.level },
+      { label: `Best streak of ${t.streak} days`, prog: Math.max(S.bestStreak, E.streak()), goal: t.streak },
+      { label: `${t.week} active minutes in the last 7 days`, prog: E.weekMinutes(), goal: t.week },
+      { label: `${t.clean} junk-free days in the last 7`, prog: E.cleanDays7(), goal: t.clean },
+    ];
+    if (t.rifts) conds.push({ label: `Clear ${t.rifts} Rifts`, prog: S.riftsCleared, goal: t.rifts });
+    conds.forEach(c => (c.ok = c.prog >= c.goal));
+    return { next, conds, ready: conds.every(c => c.ok) };
+  };
+  E.claimRank = function () {
+    const t = E.trial();
+    if (!t || !t.ready) return false;
+    S.rankIdx++;
+    sysLog('rank', `Ascended to ${t.next.id}-Rank`, t.next.reward, 0);
+    emit({ type: 'rankup', rank: t.next });
+    postAction();
+    return true;
+  };
+
+  /* ---------- shop ---------- */
+  E.canBuy = function (id) {
+    const it = A.ITEMS[id] || A.AURAS.find(a => a.id === id);
+    if (!it) return { ok: false, reason: 'Unknown item' };
+    const isAura = !A.ITEMS[id];
+    if (isAura ? S.auras[id] : (it.type !== 'consumable' && S.owned[id])) return { ok: false, reason: 'Owned' };
+    if ((it.rank || 0) > S.rankIdx) return { ok: false, reason: `Requires ${A.RANKS[it.rank].id}-Rank` };
+    if (S.coins < it.price) return { ok: false, reason: `Need ${U.fmt(it.price - Math.max(0, S.coins))} more` };
+    return { ok: true };
+  };
+  E.buy = function (id) {
+    const chk = E.canBuy(id);
+    if (!chk.ok) return chk;
+    const aura = A.AURAS.find(a => a.id === id);
+    if (aura) {
+      S.coins -= aura.price; S.auras[id] = true; S.profile.aura = id;
+      sysLog('buy', `Purchased aura: ${aura.name}`, 0, 0);
+    } else {
+      const it = A.ITEMS[id];
+      S.coins -= it.price;
+      if (it.type === 'consumable') S.bag[id] = (S.bag[id] || 0) + 1;
+      else {
+        S.owned[id] = Date.now();
+        if (it.type === 'weapon' && !S.equip.weapon) S.equip.weapon = id;
+        if (it.type === 'artifact' && S.equip.artifacts.length < E.slots()) S.equip.artifacts.push(id);
+      }
+      sysLog('buy', `Purchased ${it.name}`, 0, 0);
+    }
+    postAction();
+    return { ok: true };
+  };
+  E.equip = function (id) {
+    const it = A.ITEMS[id];
+    if (!it || !S.owned[id]) return false;
+    if (it.type === 'weapon') S.equip.weapon = id;
+    else if (it.type === 'artifact') {
+      if (S.equip.artifacts.includes(id)) return false;
+      if (S.equip.artifacts.length >= E.slots()) S.equip.artifacts.shift();
+      S.equip.artifacts.push(id);
+    }
+    postAction();
+    return true;
+  };
+  E.unequip = function (id) {
+    if (S.equip.weapon === id) S.equip.weapon = null;
+    S.equip.artifacts = S.equip.artifacts.filter(x => x !== id);
+    postAction();
+  };
+  E.useItem = function (id) {
+    if (!(S.bag[id] > 0)) return false;
+    if (id === 'c_elixir') { S.effects.elixir++; emit({ type: 'toast', tone: 'good', text: '🧪 Elixir active: your next activity gives 2× XP' }); }
+    else if (id === 'c_cheat') { S.effects.cheat++; emit({ type: 'toast', tone: 'good', text: '📜 Cheat Meal Scroll active: next junk item penalty halved' }); }
+    else if (id === 'c_bomb') {
+      E.ensureRift();
+      if (!S.rift || S.rift.cleared) { emit({ type: 'toast', tone: 'bad', text: 'No open Rift to bomb this week' }); return false; }
+      const dmg = Math.ceil(S.rift.max * 0.15);
+      S.bag[id]--;
+      emit({ type: 'toast', tone: 'good', text: `💣 Rift Bomb hit for ${dmg} damage` });
+      damageRift(dmg);
+      S.stats.maxHit = Math.max(S.stats.maxHit, dmg);
+      postAction();
+      return true;
+    } else if (id === 'c_reset') {
+      A.STATS.forEach(s => (S.alloc[s] = 0));
+      emit({ type: 'toast', tone: 'good', text: '📕 Stat points refunded' });
+    } else return false;
+    S.bag[id]--;
+    postAction();
+    return true;
+  };
+  E.setAura = function (id) { if (S.auras[id]) { S.profile.aura = id; postAction(); } };
+  E.allocate = function (stat) {
+    if (!A.STATS.includes(stat) || E.freePoints() <= 0) return false;
+    S.alloc[stat]++;
+    postAction();
+    return true;
+  };
+
+  /* ---------- achievements ---------- */
+  function achCtx() {
+    const rarities = {};
+    let weapons = 0;
+    for (const id in S.owned) { const it = A.ITEMS[id]; if (!it) continue; rarities[it.rarity] = true; if (it.type === 'weapon') weapons++; }
+    let hydroDays = 0;
+    for (const k in S.days) if ((S.days[k].water || 0) >= 8) hydroDays++;
+    return {
+      acts: S.stats.activities, minutes: S.stats.totalMinutes, best: Math.max(S.bestStreak, E.streak()), rifts: S.riftsCleared,
+      level: E.level(), coins: S.coins, maxHit: S.stats.maxHit, longest: S.stats.longest, early: S.stats.early, night: S.stats.night,
+      cats: Object.keys(S.stats.cats).length, cleanRun: E.cleanRun(), hydroDays, weapons, rarities,
+    };
+  }
+  function checkAchievements() {
+    const c = achCtx();
+    for (const a of A.ACHIEVEMENTS) {
+      if (S.ach[a.id] || !a.check(c)) continue;
+      S.ach[a.id] = Date.now();
+      if (a.reward) { S.coins += a.reward; const e = { id: U.uid(), t: 'sys', kind: 'ach', ts: Date.now(), day: U.dayKey(), text: `Achievement: ${a.name}`, coins: a.reward, xp: 0 }; S.log.push(e); addToIndex(e); }
+      emit({ type: 'achievement', ach: a });
+    }
+  }
+
+  /* ---------- day settlement (runs on open and at midnight) ---------- */
+  E.settle = function () {
+    if (!S.profile.onboarded) return;
+    const today = U.dayKey();
+    const created = U.dayKey(new Date(S.createdAt));
+    let k = S.lastSettled ? U.addDays(S.lastSettled, 1) : created;
+    const report = [];
+    let penalties = 0, guard = 0;
+    while (k < today && guard++ < 400) {
+      const lines = settleDay(k, k === created, () => penalties < 3, () => penalties++);
+      if (lines.length) report.push({ day: k, lines });
+      S.lastSettled = k;
+      k = U.addDays(k, 1);
+    }
+    if (guard >= 400) S.lastSettled = U.addDays(today, -1);
+    E.ensureRift();
+    if (report.length) emit({ type: 'report', report: report.slice(-5) });
+    postAction();
+  };
+  function settleDay(k, isFirstDay, canPenalize, notePenalty) {
+    const lines = [];
+    const d = E.day(k), r = E.rec(k);
+    if (r.settled) return lines;
+    // auto-claim finished quests that were never claimed
+    const q = E.quests(k);
+    for (const it of q.list) if (it.done && !it.claimed) { E.claimQuest(it.id, k, true); lines.push(`Auto-claimed quest: ${it.name}`); }
+    if (E.quests(k).clear.ready) { E.claimQuest('clear', k, true); lines.push('Daily Quest bonus claimed'); }
+    // Vow of Discipline
+    if (E.checkedIn(k) && d.junk === 0) {
+      const rw = E.vowReward();
+      r.vow = 'kept'; S.statXP.VIT += 5;
+      sysLog('vow', 'Vow of Discipline kept: no junk food', rw.coins, rw.xp, k);
+      lines.push(`Vow kept: +${rw.coins} coins, +${rw.xp} XP`);
+    } else if (d.junk > 0) r.vow = 'broken';
+    if (E.isRested(k)) S.statXP.VIT += 3;
+    // missed day: shields first, then penalty
+    if (d.min < STREAK_MIN && !r.protected) {
+      const b = E.bonuses();
+      const prev = streakEndingAt(U.addDays(k, -1));
+      if (prev >= 2) {
+        const wk = U.weekKey(k);
+        if (b.shield && S.shieldWeek !== wk) {
+          r.protected = 'hourglass'; S.shieldWeek = wk;
+          sysLog('shield', `Hourglass of Discipline saved your ${prev}-day streak`, 0, 0, k);
+          lines.push(`⏳ Hourglass saved your ${prev}-day streak`);
+        } else if ((S.bag.c_freeze || 0) > 0) {
+          S.bag.c_freeze--; r.protected = 'freeze';
+          sysLog('shield', `Streak Freeze saved your ${prev}-day streak`, 0, 0, k);
+          lines.push(`🧊 Streak Freeze saved your ${prev}-day streak`);
+        }
+      }
+      if (!r.protected && d.min === 0 && !isFirstDay && S.profile.hardcore && !b.noPenalty && canPenalize()) {
+        const pen = 10 + 2 * E.level();
+        sysLog('penalty', 'Penalty: no training logged', -pen, 0, k);
+        lines.push(`Penalty for an idle day: −${pen} coins`);
+        notePenalty();
+      }
+      if (!r.protected && prev > 0) lines.push(`Streak ended at ${prev} day${prev === 1 ? '' : 's'}`);
+    }
+    r.settled = true;
+    return lines;
+  }
+
+  /* ---------- profile / data ---------- */
+  E.onboard = function ({ name, weight, hardcore }) {
+    S.profile.name = (name || '').trim().slice(0, 24) || 'Player';
+    S.profile.weight = U.clamp(+weight || 70, 25, 250);
+    S.profile.hardcore = !!hardcore;
+    S.profile.onboarded = true;
+    S.createdAt = Date.now();
+    S.lastSettled = U.addDays(U.dayKey(), -1);
+    E.ensureRift();
+    postAction();
+  };
+  E.updateProfile = function (patch) {
+    if ('name' in patch) S.profile.name = String(patch.name).trim().slice(0, 24) || S.profile.name;
+    if ('weight' in patch) S.profile.weight = U.clamp(+patch.weight || S.profile.weight, 25, 250);
+    ['hardcore', 'sound'].forEach(k => { if (k in patch) S.profile[k] = !!patch[k]; });
+    if ('title' in patch) S.profile.title = patch.title || null;
+    postAction();
+  };
+  E.exportJSON = () => JSON.stringify(S, null, 1);
+  E.importJSON = function (text) {
+    const obj = JSON.parse(text);
+    if (!obj || obj.v !== 1 || !Array.isArray(obj.log)) throw new Error('This file is not an ARISE save.');
+    S = fill(obj, fresh());
+    E.state = S;
+    reindex();
+    lastBody = '';
+    postAction();
+  };
+  E.reset = function () {
+    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(LEGACY_SAVE_KEY); } catch (e) {}
+    S = fresh(); E.state = S; lastBody = bodyOf(S); reindex();
+    emit({ type: 'change' });
+  };
+
+  E.boot = function () {
+    E.load();
+    E.settle();
+  };
+})(window.ARISE);
