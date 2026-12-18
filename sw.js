@@ -1,8 +1,9 @@
 /* ARISE service worker: offline app shell. Bump VERSION when files change. */
-const VERSION = 'arise-v1';
+const VERSION = 'arise-v2';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg',
-  'js/data.js', 'js/engine.js', 'js/config.js', 'js/cloud.js', 'js/ui.js', 'vendor/supabase.js',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/badge-72.png',
+  'js/data.js', 'js/engine.js', 'js/config.js', 'js/cloud.js', 'js/reminders.js', 'js/ui.js', 'vendor/supabase.js',
   'fonts/rajdhani-500.woff2', 'fonts/rajdhani-600.woff2', 'fonts/rajdhani-700.woff2',
   'fonts/inter-400.woff2', 'fonts/inter-500.woff2', 'fonts/inter-600.woff2', 'fonts/inter-700.woff2',
 ];
@@ -38,4 +39,25 @@ self.addEventListener('fetch', e => {
       return (await network) || (isShell ? cache.match('index.html') : Response.error());
     })
   );
+});
+
+// Web Push from the reminders Edge Function. Payload: { title, body, tag, url }.
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'ARISE', {
+    body: d.body || '', tag: d.tag || 'arise', renotify: !!d.tag,
+    icon: 'icons/icon-192.png', badge: 'icons/badge-72.png', data: { url: d.url || './' },
+  }));
+});
+
+// Tapping a notification focuses an open ARISE window, or opens one.
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const scope = self.registration.scope;
+  const target = new URL((e.notification.data && e.notification.data.url) || './', scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const open = list.find(c => c.url.startsWith(scope));
+    return open ? open.focus() : self.clients.openWindow(target);
+  }));
 });

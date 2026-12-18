@@ -181,7 +181,23 @@
       totalMin: Math.round(S.stats.totalMinutes), stats: d.stats,
       weapon: item(S.equip.weapon), artifacts: S.equip.artifacts.map(item).filter(Boolean),
       days, recent, at: Date.now(),
+      // For the reminders function: what is still open today, in the player's own calendar.
+      day: today, today: Math.round(E.day(today).min), moveGoal: E.moveGoal(),
+      questsLeft: E.quests().list.filter(q => !q.done).length, lastActive: E.lastActiveDay(),
     };
+  };
+
+  /* ---------- push subscriptions (reminders) ---------- */
+  C.savePush = async function (sub, tz, prefs) {
+    if (!sb || C.status !== 'signedIn') return { ok: false, msg: 'Not signed in.' };
+    const p = { streak: !!prefs.streak, streakHour: prefs.streakHour, quest: !!prefs.quest, questHour: prefs.questHour, friends: !!prefs.friends };
+    const { error } = await sb.rpc('save_push_subscription', { sub, tz_name: tz, prefs_in: p });
+    return error ? { ok: false, msg: error.message } : { ok: true };
+  };
+  C.deletePush = async function (endpoint) {
+    if (!sb || C.status !== 'signedIn') return { ok: false };
+    const { error } = await sb.rpc('delete_push_subscription', { endpoint_in: endpoint });
+    return error ? { ok: false, msg: error.message } : { ok: true };
   };
 
   /* ---------- auth ---------- */

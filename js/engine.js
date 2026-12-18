@@ -42,7 +42,7 @@
     return {
       v: 1,
       createdAt: Date.now(),
-      profile: { name: '', weight: 70, hardcore: true, sound: true, aura: 'azure', title: null, onboarded: false },
+      profile: { name: '', weight: 70, hardcore: true, sound: true, aura: 'azure', title: null, onboarded: false, reminders: Object.assign({}, A.REMINDER_DEFAULTS) },
       coins: 0,
       xp: 0,
       rankIdx: 0,
@@ -62,6 +62,9 @@
       riftsCleared: 0,
       ach: {},
       stats: { totalMinutes: 0, activities: 0, maxHit: 0, longest: 0, cats: {}, early: false, night: false },
+      body: [],        // [{ day, ts, weight?, waist?, rhr? }] one entry per day
+      goals: {},       // { weight|waist|rhr: { target, start, startDay, done, doneDay } }
+      bodyWeeks: {},   // weekKey -> true once the weekly check-in reward is paid
     };
   }
   function fill(target, def) {
@@ -629,6 +632,101 @@
     return true;
   };
 
+  /* ---------- body metrics & goals ---------- */
+  const METRIC_KEYS = Object.keys(A.METRICS);
+  const roundTo = (v, step) => +(Math.round(v / step) * step).toFixed(step < 1 ? 1 : 0);
+  const byDay = (a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
+  E.bodySeries = m => S.body.filter(e => e[m] != null).slice().sort(byDay).map(e => ({ day: e.day, ts: e.ts, v: e[m] }));
+  E.bodyLatest = m => { const s = E.bodySeries(m); return s.length ? s[s.length - 1] : null; };
+  E.bodyFirst = m => { const s = E.bodySeries(m); return s.length ? s[0] : null; };
+  E.goalInfo = function (m) {
+    const g = S.goals[m];
+    if (!g) return null;
+    const cur = E.bodyLatest(m);
+    const current = cur ? cur.v : g.start;
+    const span = g.target - g.start;
+    const moved = (current - g.start) * (span < 0 ? -1 : 1); // positive = toward the goal
+    return {
+      start: g.start, target: g.target, current, startDay: g.startDay, dirDown: span < 0,
+      moved: Math.max(0, +moved.toFixed(1)), pct: span === 0 ? 1 : +U.clamp((current - g.start) / span, 0, 1).toFixed(4), // rounded: 79.8→77.4 of 4.8 is 50%, not 49.99…%
+      remaining: +Math.abs(g.target - current).toFixed(1), done: !!g.done, doneDay: g.doneDay || null,
+    };
+  };
+  E.logBody = function (vals) {
+    const today = U.dayKey(), clean = {};
+    for (const m of METRIC_KEYS) {
+      const raw = vals[m];
+      if (raw === '' || raw == null) continue;
+      const v = +raw, def = A.METRICS[m];
+      if (!Number.isFinite(v) || v < def.min || v > def.max) return { ok: false, msg: `${def.name} must be between ${def.min} and ${def.max} ${def.unit}.` };
+      clean[m] = roundTo(v, def.step);
+    }
+    if (!Object.keys(clean).length) return { ok: false, msg: 'Enter at least one measurement.' };
+    let e = S.body.find(x => x.day === today);
+    if (!e) { e = { day: today, ts: Date.now() }; S.body.push(e); }
+    Object.assign(e, clean, { ts: Date.now() });
+    if (clean.weight) S.profile.weight = U.clamp(clean.weight, 25, 250); // keeps calorie estimates accurate
+    const wk = U.weekKey(today);
+    if (!S.bodyWeeks[wk]) { S.bodyWeeks[wk] = true; sysLog('body', 'Weekly body check-in', A.BODY_WEEKLY_REWARD, 0); }
+    for (const m of METRIC_KEYS) {
+      const g = S.goals[m];
+      if (!g || g.done || clean[m] == null) continue;
+      if (g.target < g.start ? clean[m] <= g.target : clean[m] >= g.target) {
+        const def = A.METRICS[m];
+        g.done = true; g.doneDay = today;
+        sysLog('goal', `Body goal reached: ${def.name} ${g.target} ${def.unit}`, def.goalReward, 0);
+        emit({ type: 'system', title: 'Goal achieved', big: '🎯', body: `You reached your ${def.name.toLowerCase()} goal of ${g.target} ${def.unit}. Reward: +${def.goalReward} coins.` });
+      }
+    }
+    postAction();
+    return { ok: true };
+  };
+  E.deleteBody = function (day) {
+    const i = S.body.findIndex(x => x.day === day);
+    if (i < 0) return false;
+    S.body.splice(i, 1);
+    postAction();
+    return true;
+  };
+  E.setGoal = function (m, target) {
+    const def = A.METRICS[m], t = +target;
+    if (!def) return { ok: false, msg: 'Unknown metric.' };
+    if (!Number.isFinite(t) || t < def.min || t > def.max) return { ok: false, msg: `Goal must be between ${def.min} and ${def.max} ${def.unit}.` };
+    const cur = E.bodyLatest(m);
+    if (!cur) return { ok: false, msg: `Log your ${def.name.toLowerCase()} first, so the goal has a starting point.` };
+    if (Math.abs(cur.v - t) < def.step) return { ok: false, msg: 'That’s where you are now. Pick a target you still have to reach.' };
+    // Editing an active goal in the same direction keeps its starting point, so progress isn't wiped.
+    const old = S.goals[m], dir = Math.sign(t - cur.v);
+    const keep = old && !old.done && dir === Math.sign(old.target - old.start) && dir === Math.sign(t - old.start);
+    S.goals[m] = { target: roundTo(t, def.step), start: keep ? old.start : cur.v, startDay: keep ? old.startDay : U.dayKey(), done: false };
+    postAction();
+    return { ok: true };
+  };
+  E.clearGoal = function (m) { delete S.goals[m]; postAction(); };
+  E.bodyCtx = function () {
+    const w = E.goalInfo('weight');
+    const drop = m => { const f = E.bodyFirst(m), l = E.bodyLatest(m); return f && l ? f.v - l.v : 0; };
+    const rhr = E.bodySeries('rhr');
+    let goalsDone = 0;
+    for (const m in S.goals) if (S.goals[m].done) goalsDone++;
+    return { logs: S.body.length, wMoved: w ? w.moved : 0, wProgress: w ? w.pct : 0, waistDrop: drop('waist'), rhrDrop: drop('rhr'),
+      rhrLow: rhr.length >= 3 && rhr[rhr.length - 1].v <= 60, goalsDone };
+  };
+
+  /* ---------- reminders ---------- */
+  E.setReminders = function (patch) {
+    const r = S.profile.reminders;
+    ['enabled', 'streak', 'quest', 'friends'].forEach(k => { if (k in patch) r[k] = !!patch[k]; });
+    if ('streakHour' in patch) r.streakHour = U.clamp(Math.round(+patch.streakHour) || 22, 12, 23);
+    if ('questHour' in patch) r.questHour = U.clamp(Math.round(+patch.questHour) || 18, 5, 23);
+    postAction();
+  };
+  E.lastActiveDay = function () {
+    let k = U.dayKey();
+    for (let i = 0; i < 400; i++) { if (activeDay(k)) return k; k = U.addDays(k, -1); }
+    return null;
+  };
+
   /* ---------- achievements ---------- */
   function achCtx() {
     const rarities = {};
@@ -640,6 +738,7 @@
       acts: S.stats.activities, minutes: S.stats.totalMinutes, best: Math.max(S.bestStreak, E.streak()), rifts: S.riftsCleared,
       level: E.level(), coins: S.coins, maxHit: S.stats.maxHit, longest: S.stats.longest, early: S.stats.early, night: S.stats.night,
       cats: Object.keys(S.stats.cats).length, cleanRun: E.cleanRun(), hydroDays, weapons, rarities,
+      body: E.bodyCtx(),
     };
   }
   function checkAchievements() {

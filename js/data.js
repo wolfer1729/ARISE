@@ -268,5 +268,33 @@ window.ARISE = window.ARISE || {};
     { id: 'mythic',   name: 'Myth',                desc: 'Own a Mythic item',                    title: 'Mythbearer',    reward: 800,  check: c => c.rarities.mythic },
     { id: 'rich',     name: 'Hoarder',             desc: 'Hold 5,000 coins at once',             title: 'Hoarder',       reward: 0,    check: c => c.coins >= 5000 },
     { id: 'debt',     name: 'Rock Bottom',         desc: 'Fall into coin debt',                  title: 'The Fallen',    reward: 0,    check: c => c.coins < 0 },
+    // Body milestones. Progress is measured from your first reading, or from where you set the goal.
+    { id: 'body1',    cat: 'body', name: 'Self-Aware',      desc: 'Log your first body measurement',              title: 'Self-Aware',      reward: 20,  check: c => c.body.logs >= 1 },
+    { id: 'body10',   cat: 'body', name: 'Scale Watcher',   desc: 'Log body metrics on 10 different days',        title: 'The Measured',    reward: 60,  check: c => c.body.logs >= 10 },
+    { id: 'w2',       cat: 'body', name: 'First Shift',     desc: 'Move 2 kg toward your weight goal',            title: 'Shifting',        reward: 80,  check: c => c.body.wMoved >= 2 },
+    { id: 'whalf',    cat: 'body', name: 'Halfway There',   desc: 'Reach 50% of your weight goal',                title: 'Halfway Hero',    reward: 150, check: c => c.body.wProgress >= 0.5 },
+    { id: 'w5',       cat: 'body', name: 'Reforged',        desc: 'Move 5 kg toward your weight goal',            title: 'Reforged',        reward: 250, check: c => c.body.wMoved >= 5 },
+    { id: 'w10',      cat: 'body', name: 'Reborn',          desc: 'Move 10 kg toward your weight goal',           title: 'Reborn',          reward: 600, check: c => c.body.wMoved >= 10 },
+    { id: 'goal1',    cat: 'body', name: 'Goal Crusher',    desc: 'Reach any body goal',                          title: 'Goal Crusher',    reward: 300, check: c => c.body.goalsDone >= 1 },
+    { id: 'waist3',   cat: 'body', name: 'Belt Tightener',  desc: 'Waist 3 cm smaller than your first measurement', title: 'Belt Tightener', reward: 120, check: c => c.body.waistDrop >= 3 },
+    { id: 'waist8',   cat: 'body', name: 'Sculpted',        desc: 'Waist 8 cm smaller than your first measurement', title: 'Sculpted',      reward: 400, check: c => c.body.waistDrop >= 8 },
+    { id: 'rhr3',     cat: 'body', name: 'Steady Heart',    desc: 'Resting HR 3 bpm lower than your first reading', title: 'Steady Heart',  reward: 100, check: c => c.body.rhrDrop >= 3 },
+    { id: 'rhr8',     cat: 'body', name: 'Iron Heart',      desc: 'Resting HR 8 bpm lower than your first reading', title: 'Iron Heart',    reward: 350, check: c => c.body.rhrDrop >= 8 },
+    { id: 'rhr60',    cat: 'body', name: 'Athlete’s Pulse', desc: 'Resting HR of 60 or lower (after 3+ readings)', title: 'Athlete’s Pulse', reward: 150, check: c => c.body.rhrLow },
   ];
+
+  /* ---------- Body metrics ---------- */
+  // lower: true when a smaller number is the healthy direction by default (a goal can override for weight).
+  A.METRICS = {
+    weight: { name: 'Weight',       unit: 'kg',  min: 25, max: 300, step: 0.1, lower: null, goalReward: 300, color: 'var(--chart)',
+      tip: 'Same time each day: in the morning, after the bathroom, before eating or drinking.' },
+    waist:  { name: 'Waist',        unit: 'cm',  min: 40, max: 200, step: 0.5, lower: true, goalReward: 200, color: 'var(--chart)',
+      tip: 'Measure at the belly button, standing relaxed, after breathing out.' },
+    rhr:    { name: 'Resting HR',   unit: 'bpm', min: 30, max: 130, step: 1,   lower: true, goalReward: 200, color: 'var(--chart)',
+      tip: 'Right after waking, before getting up: count your pulse for 60 seconds or use a watch reading.' },
+  };
+  A.BODY_WEEKLY_REWARD = 10;
+
+  /* ---------- Reminders ---------- */
+  A.REMINDER_DEFAULTS = { enabled: false, streak: true, streakHour: 22, quest: true, questHour: 18, friends: true };
 })(window.ARISE);

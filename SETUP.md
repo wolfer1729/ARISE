@@ -1,4 +1,4 @@
-# Setup: host from GitHub, then (optionally) turn on GitHub login and friends
+# Setup: host from GitHub, then (optionally) turn on GitHub login, friends and push reminders
 
 ARISE works in two modes:
 
@@ -6,30 +6,31 @@ ARISE works in two modes:
 |---|---|---|
 | **Offline** (default) | Everything except accounts and friends. Data stays on the device. | Nothing. Just host the files. |
 | **Cloud** | + "Continue with GitHub", cloud backup and multi-device sync, friends and leaderboards | A free Supabase project + a GitHub OAuth app (about 10 minutes) |
+| **Cloud + push** | + reminders that arrive even when the app is closed | Part 3: VAPID keys, one Edge Function and a cron job (about 10 more minutes) |
 
 ---
 
 ## Part 1: Host it on GitHub Pages (offline app)
 
-1. Create a repository on GitHub, e.g. `arise` (public, or private with a plan that supports Pages).
+1. Create a repository on GitHub, e.g. `ARISE` (public, or private with a plan that supports Pages).
 2. Push this folder:
    ```bash
    git init
    git add .
    git commit -m "ARISE fitness leveling system"
    git branch -M main
-   git remote add origin https://github.com/<your-username>/arise.git
+   git remote add origin https://github.com/<your-username>/ARISE.git
    git push -u origin main
    ```
 3. On GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main` / `(root)` → Save**.
-4. After about a minute the app is live at `https://<your-username>.github.io/arise/`.
+4. After about a minute the app is live at `https://<your-username>.github.io/ARISE/`. The path matches the repository name exactly, capital letters included.
 5. Open that URL on your phone and **install it**:
    - Android (Chrome): menu ⋮ → **Install app** / **Add to Home screen**
    - iPhone (Safari): Share → **Add to Home Screen**
 
    After the first visit it works with no internet. Data is stored on the device.
 
-**Updating:** change files, bump `VERSION` in `sw.js` (e.g. `arise-v2`), commit and push. Installed apps pick up the new version the next time they're opened online (it applies on the following launch).
+**Updating:** change files, bump `VERSION` in `sw.js` (e.g. `arise-v2` → `arise-v3`), commit and push. Installed apps pick up the new version the next time they're opened online (it applies on the following launch).
 
 ---
 
@@ -44,7 +45,7 @@ ARISE works in two modes:
 1. GitHub → **Settings → Developer settings → OAuth Apps → New OAuth App**.
 2. Fill in:
    - **Application name:** ARISE
-   - **Homepage URL:** `https://<your-username>.github.io/arise/`
+   - **Homepage URL:** `https://<your-username>.github.io/ARISE/`
    - **Authorization callback URL:** `https://<your-project-ref>.supabase.co/auth/v1/callback`
      (Supabase shows this exact URL on its GitHub provider page.)
 3. **Register application → Generate a new client secret.** Keep the Client ID and Client Secret for the next step.
@@ -52,8 +53,8 @@ ARISE works in two modes:
 ### 2.3 Connect GitHub to Supabase
 1. Supabase → **Authentication → Sign In / Providers → GitHub** → enable it, paste the **Client ID** and **Client Secret**, then save.
 2. Supabase → **Authentication → URL Configuration**:
-   - **Site URL:** `https://<your-username>.github.io/arise/`
-   - **Redirect URLs:** add `https://<your-username>.github.io/arise/` and, for local testing, `http://localhost:8080/`
+   - **Site URL:** `https://<your-username>.github.io/ARISE/`
+   - **Redirect URLs:** add `https://<your-username>.github.io/ARISE/` and, for local testing, `http://localhost:8080/`
 
 ### 2.4 Point the app at Supabase
 Edit [`js/config.js`](js/config.js):
@@ -77,9 +78,50 @@ Bump `VERSION` in `sw.js`, then commit and push.
 ### What friends can and can't see
 | Visible to accepted friends | Private (only you) |
 |---|---|
-| Name, GitHub avatar, title, level, rank, class, power, stats, streak, weekly minutes, last 7 days, rifts cleared, gear, last 6 activities | Food/junk log, body weight, coins, full history, settings |
+| Name, GitHub avatar, title, level, rank, class, power, stats, streak, weekly minutes, last 7 days, today's minutes and quests left, rifts cleared, gear, last 6 activities | Food/junk log, body metrics and goals, coins, full history, settings, reminder times |
 
 Anyone signed in can look up a GitHub username to send a friend request (that's already public on GitHub). Progress is only readable once the request is accepted.
+
+---
+
+## Part 3: Push reminders when the app is closed (optional)
+
+Reminders already work while ARISE is open (**Journal → Settings → Reminders**). This part adds a server job so they also arrive when the app is closed. It needs Part 2.
+
+| Reminder | When it fires (in each device's own timezone, at most once a day) |
+|---|---|
+| 🔥 Streak warning | At your chosen hour (default 10 PM) if you trained yesterday but haven't reached 20 minutes today |
+| ✦ Daily Quest nudge | At your chosen hour (default 6 PM) if objectives are still open |
+| ⚔ Friend passed you | 8 AM–10 PM, when a friend's last-7-days minutes overtake yours (max 2 a day) |
+
+### 3.1 Create Web Push (VAPID) keys
+```bash
+npx web-push generate-vapid-keys
+```
+Put the **public** key in [`js/config.js`](js/config.js) as `vapidPublicKey`. Keep the **private** key out of the repository; it only goes into Supabase secrets below.
+
+### 3.2 Update the database
+Run [`supabase/schema.sql`](supabase/schema.sql) again in the SQL Editor. It adds the `push_subscriptions` table (no client access except through two functions).
+
+### 3.3 Deploy the Edge Function
+Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then from this folder:
+```bash
+supabase login
+supabase link --project-ref <your-project-ref>
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # prints a CRON_SECRET
+supabase secrets set VAPID_PUBLIC_KEY=<public key> VAPID_PRIVATE_KEY=<private key> VAPID_SUBJECT=https://<your-username>.github.io/ARISE/ CRON_SECRET=<that random string>
+supabase functions deploy reminders --no-verify-jwt
+```
+`--no-verify-jwt` is needed because the scheduler calls the function without a user login. The function checks its own `x-cron-secret` header instead and refuses every other caller. If the CLI asks for a config file, run `supabase init` once. It adds `supabase/config.toml` and keeps the existing files.
+
+### 3.4 Schedule it every 30 minutes
+Open [`supabase/reminders.sql`](supabase/reminders.sql), replace `YOUR-PROJECT-REF` and `YOUR-CRON-SECRET`, and run it in the SQL Editor. It turns on `pg_cron` and `pg_net`, stores the secret in Supabase Vault and creates the job. **Don't commit the edited copy.**
+
+### 3.5 Turn it on
+1. Bump `VERSION` in `sw.js`, commit and push (with `vapidPublicKey` set).
+2. On your phone, open ARISE → sign in with GitHub → **Journal → Settings → Reminders → Turn on reminders** → allow notifications. The status line should read **"On with push"**.
+3. iPhone/iPad: Web Push needs iOS 16.4+ and ARISE opened from the home screen (Share → Add to Home Screen).
+4. To run the job by hand: `curl -X POST https://<your-project-ref>.supabase.co/functions/v1/reminders -H "x-cron-secret: <secret>"`. It answers with how many devices it checked and how many notifications it sent. It only sends when something is due.
 
 ---
 
@@ -91,4 +133,7 @@ Anyone signed in can look up a GitHub username to send a friend request (that's 
 | Signed in but "No ARISE player with that GitHub username" | Your friend hasn't signed in with GitHub yet. Send them your invite link. |
 | Old version keeps loading | Bump `VERSION` in `sw.js`, push, then open the app twice (the update applies on the next launch). |
 | Sync error mentioning "row-level security" | Re-run `supabase/schema.sql`. |
+| Reminders say "Push failed: …could not find the function…" | Re-run `supabase/schema.sql` (it adds `save_push_subscription`). |
+| Reminders on with push, but nothing arrives | Supabase → **Edge Functions → reminders → Logs**, and in SQL: `select * from cron.job_run_details order by start_time desc limit 5;`. A 403 means `CRON_SECRET` and the Vault secret differ. |
+| Changed the VAPID keys | Update `vapidPublicKey`, bump `VERSION`, push. Devices re-subscribe the next time ARISE opens. |
 | Lost progress after clearing browser data | Restore from **Journal → Settings → Import backup**, or sign in with GitHub to pull the cloud save. |

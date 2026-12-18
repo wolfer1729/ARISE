@@ -21,8 +21,10 @@ A leveling-system RPG for real life. Every workout, sport or walk earns **coins 
 | **Weekly Rifts** | A boss themed on a bad habit (Couch Behemoth, Sugar Wraith, Doomscroll Lich…) spawns every Monday. Workouts deal damage and junk food heals it. Clear it by Sunday for coins, XP and loot. |
 | **Shop** | 16 weapons and 15 artifacts across Common → Mythic, gated by rank, with real perks. Consumables: Elixir (2× XP), Streak Freeze, Cheat Meal Scroll, Rift Bomb, Tome of Rebirth. 6 auras re-theme the UI. |
 | **Streaks & penalties** | 20+ active minutes keeps your streak (+1% coins per day, up to +30%). Hardcore mode charges coins for idle days. Streak Freeze and the Hourglass artifact protect a streak. |
-| **Achievements & titles** | 29 achievements. Many unlock titles shown under your name. |
-| **Journal** | 5-week activity heat calendar, records, full history, undo for today's entries, JSON export and import. |
+| **Body metrics & goals** | Log weight, waist and resting heart rate. Trend charts (30 d / 90 d / all, with a goal line and table view), a goal per metric with a progress bar, a weekly check-in reward, and 12 milestones that grant titles (first 2/5/10 kg moved, half-way, waist −3/−8 cm, resting HR −3/−8 bpm, under 60 bpm, goal reached…). Never shared with friends. |
+| **Reminders** | Streak warning ("Your 6-day streak ends in 2 hours") at a time you pick, a Daily Quest nudge, and "a friend passed you" on the weekly leaderboard. They work while the app is open, and with the optional push server (Supabase Edge Function + cron) even when it's closed. |
+| **Achievements & titles** | 41 achievements. Many unlock titles shown under your name. |
+| **Journal** | 5-week activity heat calendar, records, body trends, full history, undo for today's entries, JSON export and import. |
 | **Friends (optional)** | Sign in with GitHub, add friends by GitHub username or invite link, and see level/week/streak/power leaderboards and each friend's progress card (rank, class, stats, gear, last 7 days, recent training). Food logs stay private. |
 | **Anti-cheese** | Daily diminishing returns on effort (overtraining protection), a 300 min cap per entry, a daily cap on healthy-food coins, and binge escalation for junk. |
 
@@ -73,13 +75,17 @@ styles.css            Theme (System-window look, aura colours)
 js/data.js            Activities (MET), foods, items, classes, ranks, bosses, achievements
 js/engine.js          Game rules: formulas, quests, streaks, rifts, shop, day settlement
 js/cloud.js           Optional GitHub login, cloud sync, friends (Supabase)
+js/reminders.js       Reminders: local timers + optional Web Push subscription
 js/config.js          Cloud settings (leave empty for offline-only)
-js/ui.js              Screens, sheets, system windows, sound
-sw.js                 Service worker: offline cache
+js/ui.js              Screens, sheets, charts, system windows, sound
+sw.js                 Service worker: offline cache, push notifications
 manifest.webmanifest  Install-as-app metadata
+icons/                PNG app icons, maskable icon and notification badge
 vendor/supabase.js    Supabase client 2.120.1 (bundled so nothing loads from a CDN)
 fonts/                Rajdhani + Inter (OFL), bundled for offline use
 supabase/schema.sql   Database tables + row-level security for the cloud features
+supabase/functions/reminders/   Edge Function that sends push reminders (logic.ts holds the rules)
+supabase/reminders.sql          Cron job that runs it every 30 minutes
 ```
 
 When you change any file, bump `VERSION` in `sw.js` so installed apps pick up the update.
@@ -89,14 +95,12 @@ When you change any file, bump `VERSION` in `sw.js` so installed apps pick up th
 These aren't built yet. Rough order of impact:
 
 1. **Automatic activity import:** Google Fit / Health Connect (Android) or Apple Health via a small companion app or Shortcut, plus Strava's API. No more manual logging for runs and steps.
-2. **Push reminders:** "Your streak ends in 2 hours", daily quest nudges, and a friend passing you on the leaderboard (Web Push from a Supabase Edge Function).
-3. **Guild raids:** friends team up against a shared weekly boss with combined HP, plus weekly head-to-head duels ("most minutes this week wins 200 coins").
-4. **Kudos & reactions:** cheer a friend's workout. A daily kudos limit could grant small XP.
-5. **Photo food logging:** snap a meal and let an AI vision model estimate kcal and unhealthiness instead of picking from a list.
-6. **Heart-rate based intensity:** read average HR from a watch and set intensity automatically, which is harder to cheat.
-7. **Skill trees per class:** spend "skill points" on passive perks unique to your class line.
-8. **Seasonal events:** monsoon or summer events, limited-time gear, and season passes with free reward tracks.
-9. **Body metrics & goals:** weight, waist and resting HR trends, with milestones that grant titles.
-10. **Dungeon runs:** multi-day challenges (e.g. "5 workouts in 5 days") with escalating loot chests.
-11. **Accountability partner mode:** a friend gets notified when you log junk or skip, if you opt in.
-12. **Native app wrapper:** the same code via Capacitor for Play Store and App Store builds with background step counting.
+2. **Guild raids:** friends team up against a shared weekly boss with combined HP, plus weekly head-to-head duels ("most minutes this week wins 200 coins").
+3. **Kudos & reactions:** cheer a friend's workout. A daily kudos limit could grant small XP.
+4. **Photo food logging:** snap a meal and let an AI vision model estimate kcal and unhealthiness instead of picking from a list.
+5. **Heart-rate based intensity:** read average HR from a watch and set intensity automatically, which is harder to cheat.
+6. **Skill trees per class:** spend "skill points" on passive perks unique to your class line.
+7. **Seasonal events:** monsoon or summer events, limited-time gear, and season passes with free reward tracks.
+8. **Dungeon runs:** multi-day challenges (e.g. "5 workouts in 5 days") with escalating loot chests.
+9. **Accountability partner mode:** a friend gets notified when you log junk or skip, if you opt in. This would build on the push reminders.
+10. **Native app wrapper:** the same code via Capacitor for Play Store and App Store builds with background step counting.

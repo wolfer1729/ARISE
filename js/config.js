@@ -5,4 +5,5 @@
 window.ARISE_CONFIG = {
   supabaseUrl: '',      // e.g. 'https://abcdefghijkl.supabase.co'
   supabaseAnonKey: '',  // Supabase → Project Settings → API Keys → anon / publishable key
+  vapidPublicKey: '',   // optional: Web Push public key for reminders when the app is closed (SETUP.md Part 3). Public by design.
 };

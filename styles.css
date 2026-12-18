@@ -528,6 +528,54 @@ input[type="range"] { width: 100%; accent-color: var(--c1); height: 28px; }
   background: #1c2a4d; border: 1px solid var(--line2); color: var(--text); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); pointer-events: none;
 }
 
+/* ---------- body metrics ---------- */
+.panel > .tiles.t3 { grid-template-columns: repeat(3, 1fr); }
+.tiles.t3 .tile { padding: 9px 10px; }
+.tiles.t3 .tile b { font-size: 21px; }
+.tile .delta { display: block; color: var(--text3); }
+.tile .delta.good-t, .bm .delta.good-t { color: var(--good); }
+.bms { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.bm { display: grid; gap: 5px; padding: 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.bm > small { font-size: 12px; color: var(--text2); }
+.bm > b { font: 700 21px/1.1 var(--head); }
+.bm > b small { font: 600 12px var(--body); color: var(--text2); }
+.bm-sub { font-size: 11px; color: var(--text3); }
+.bar.done i { background: linear-gradient(90deg, #b8860b, var(--gold)); box-shadow: 0 0 10px rgba(255, 209, 102, .4); }
+.mini-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); }
+.mini-seg button { min-height: 28px; padding: 2px 9px; border-radius: 6px; font: 600 12px var(--head); letter-spacing: .04em; color: var(--text2); }
+.mini-seg button.on { background: var(--surface3); color: var(--c1); }
+.goal { padding: 10px 0; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.goal:first-child { padding-top: 0; }
+.goal > small { font-size: 12px; }
+.g-h { display: flex; align-items: center; gap: 10px; }
+.g-h > b { font: 700 16px var(--head); letter-spacing: .03em; min-width: 82px; }
+.g-h > span { flex: 1; min-width: 0; color: var(--text2); }
+.g-h > span b { color: var(--text); }
+.goal.done .g-h > b::after { content: ' 🎯'; }
+
+/* line chart (SVG drawn by ui.js at the real width) */
+.lchart { min-height: 180px; margin-top: 6px; border-radius: 8px; touch-action: pan-y; cursor: crosshair; }
+.lchart:focus-visible { outline: 2px solid var(--c1); outline-offset: 2px; }
+.lchart svg { display: block; overflow: visible; }
+.lc-grid { stroke: rgba(160, 190, 230, .1); stroke-width: 1; }
+.lc-tick { fill: var(--text3); font: 11px var(--body); font-variant-numeric: tabular-nums; }
+.lc-line { fill: none; stroke: var(--chart); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.lc-dot { fill: var(--chart); stroke: #0f1a31; stroke-width: 2; }
+.lc-goal { stroke: var(--text2); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.lc-goal-t, .lc-last { paint-order: stroke; stroke: #0f1a31; stroke-width: 4px; stroke-linejoin: round; }
+.lc-goal-t { fill: var(--text2); font: 600 11px var(--body); }
+.lc-last { fill: var(--text); font: 600 12px var(--body); font-variant-numeric: tabular-nums; }
+.lc-cross { stroke: var(--line2); stroke-width: 1; }
+.lc-hot { fill: var(--chart); stroke: var(--text); stroke-width: 2; }
+
+/* ---------- reminders ---------- */
+.form.rem { gap: 10px; }
+.form.rem label.check { align-items: center; flex-wrap: wrap; }
+.form.rem label.check > span { flex: 1; min-width: 150px; }
+.form.rem label.check small { color: var(--text3); }
+.form.rem select { height: 36px; padding: 0 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line2); color: var(--text); }
+.form.rem :disabled { opacity: .45; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

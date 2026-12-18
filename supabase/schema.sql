@@ -9,6 +9,10 @@
 --   progress     The public progress card (level, rank, class, streak, stats, recent training).
 --                Readable by its owner and accepted friends only.
 --   friendships  Friend requests and friendships. Created/accepted only through the functions below.
+--   push_subscriptions
+--                Web Push endpoints for reminders, one row per device. Not readable by clients at all:
+--                written through save/delete_push_subscription, read by the reminders Edge Function
+--                (service role). Optional: only used when SETUP.md Part 3 is done.
 
 -- ---------- tables ----------
 create table if not exists public.profiles (
@@ -167,3 +171,54 @@ create policy "friendships: participants read" on public.friendships
 create policy "friendships: participants delete" on public.friendships
   for delete to authenticated using (auth.uid() in (requester, addressee));
 -- No insert/update policies: requests go through send_friend_request / accept_friend_request.
+
+-- ---------- push reminders (optional, SETUP.md Part 3) ----------
+create table if not exists public.push_subscriptions (
+  endpoint     text primary key,
+  user_id      uuid not null references auth.users (id) on delete cascade,
+  subscription jsonb not null,               -- PushSubscription.toJSON(): endpoint + keys
+  tz           text not null default 'UTC',  -- IANA zone, so reminders follow the player's clock
+  prefs        jsonb not null default '{}',  -- { streak, streakHour, quest, questHour, friends }
+  state        jsonb not null default '{}',  -- what was already sent today (written by the function)
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create index if not exists push_subscriptions_user_idx on public.push_subscriptions (user_id);
+alter table public.push_subscriptions enable row level security;
+-- No policies on purpose: clients cannot select, insert, update or delete rows directly.
+revoke all on public.push_subscriptions from anon, authenticated;
+
+create or replace function public.save_push_subscription(sub jsonb, tz_name text, prefs_in jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  ep text := sub ->> 'endpoint';
+  zone text := coalesce(tz_name, 'UTC');
+begin
+  if me is null then raise exception 'not signed in'; end if;
+  if ep is null or ep !~ '^https://' or length(ep) > 2000
+     or (sub -> 'keys' ->> 'p256dh') is null or (sub -> 'keys' ->> 'auth') is null then
+    raise exception 'invalid push subscription';
+  end if;
+  if not exists (select 1 from pg_timezone_names where name = zone) then zone := 'UTC'; end if;
+  insert into public.push_subscriptions as p (endpoint, user_id, subscription, tz, prefs)
+    values (ep, me, jsonb_build_object('endpoint', ep, 'keys', sub -> 'keys'), zone, coalesce(prefs_in, '{}'))
+  on conflict (endpoint) do update
+    set user_id = excluded.user_id, subscription = excluded.subscription, tz = excluded.tz, prefs = excluded.prefs,
+        updated_at = now(),
+        state = case when p.user_id = excluded.user_id then p.state else '{}'::jsonb end;
+  -- Keep at most 10 devices per player.
+  delete from public.push_subscriptions
+    where user_id = me and endpoint in (
+      select endpoint from public.push_subscriptions where user_id = me order by updated_at desc offset 10);
+end $$;
+
+create or replace function public.delete_push_subscription(endpoint_in text)
+returns void language sql security definer set search_path = public as $$
+  delete from public.push_subscriptions where endpoint = endpoint_in and user_id = auth.uid();
+$$;
+
+revoke all on function public.save_push_subscription(jsonb, text, jsonb) from public, anon;
+revoke all on function public.delete_push_subscription(text) from public, anon;
+grant execute on function public.save_push_subscription(jsonb, text, jsonb) to authenticated;
+grant execute on function public.delete_push_subscription(text) to authenticated;

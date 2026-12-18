@@ -10,7 +10,7 @@
 
   const UI = (A.ui = {
     tab: 'status', logTab: 'train', cat: 'all', shopTab: 'weapons', jTab: 'overview', friendSort: 'level',
-    sheet: null, lastAct: {}, friendMsg: null,
+    sheet: null, lastAct: {}, friendMsg: null, bodyM: 'weight', bodyRange: '90',
   });
 
   /* ================= sound & haptics ================= */
@@ -116,6 +116,7 @@
     if (!S().profile.onboarded) { $('#view').innerHTML = ''; renderOnboarding(); return; }
     if ($('#ob-root').firstChild) $('#ob-root').innerHTML = '';
     $('#view').innerHTML = (VIEWS[UI.tab] || VIEWS.status)();
+    drawLineCharts();
     if (UI.sheet) renderSheet();
   }
   function updateChrome() {
@@ -188,6 +189,7 @@
     h += classPanel(cls);
     h += panel('Last 7 days', columnChart(weekPoints(k => E.day(k).min), { goal: E.moveGoal(), unit: 'min', label: 'Active minutes per day, last 7 days' }),
       { right: `${fmt(E.weekMinutes())} min this week` });
+    h += bodyStatusPanel();
     h += equipPanel();
     return h;
   };
@@ -351,6 +353,8 @@
       h += panel('Hydration', `<div class="water">${Array.from({ length: Math.max(8, w) }, (_, i) => `<span class="glass ${i < w ? 'full' : ''}">${i < w ? '💧' : '○'}</span>`).join('')}</div>
         <div class="row-btns"><button class="btn ghost" data-a="water" data-id="-1" aria-label="Remove a glass">− Glass</button><b class="big-n">${w} / 8</b><button class="btn primary" data-a="water" data-id="1" aria-label="Add a glass">+ Glass</button></div>`);
       const hours = [5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 10];
+      h += panel('Body check-in', `<p class="muted small">Track weight, waist and resting heart rate. Checking in at least once a week pays ${coinI}${A.BODY_WEEKLY_REWARD}${E.state.bodyWeeks[U.weekKey(U.dayKey())] ? ' (paid this week)' : ''}. Set goals to earn titles.</p>
+        <div class="row-btns"><button class="btn ghost" data-a="goBody">Trends & goals</button><button class="btn primary" data-a="openBody">Log measurements</button></div>`);
       h += panel('Sleep last night', `<div class="chips">${hours.map(x => `<button class="chip-btn ${r.sleep === x ? 'on' : ''}" data-a="sleep" data-id="${x}">${x} h</button>`).join('')}
         ${r.sleep != null ? '<button class="chip-btn" data-a="sleep" data-id="clear">Clear</button>' : ''}</div>
         <p class="${E.isRested(U.dayKey()) ? 'good-t' : 'muted'} small">${r.sleep == null ? 'Log 7–9.5 h of sleep for the Well Rested buff: +10% XP all day.' : E.isRested(U.dayKey()) ? `😴 Well Rested: +10% XP today (${r.sleep} h logged).` : `${r.sleep} h logged. Aim for 7–9.5 h for the Well Rested buff.`}</p>`);
@@ -522,7 +526,7 @@
 
   /* ----- journal ----- */
   VIEWS.journal = function () {
-    let h = seg([{ id: 'overview', name: 'Overview' }, { id: 'history', name: 'History' }, { id: 'settings', name: 'Settings' }], UI.jTab, 'jTab');
+    let h = seg([{ id: 'overview', name: 'Overview' }, { id: 'body', name: 'Body' }, { id: 'history', name: 'History' }, { id: 'settings', name: 'Settings' }], UI.jTab, 'jTab');
     const s = S();
     if (UI.jTab === 'overview') {
       h += panel('Hunter calendar', heatCalendar(), { right: '<span class="muted">last 5 weeks</span>' });
@@ -534,10 +538,11 @@
         ${tile('Biggest hit', fmt(s.stats.maxHit))}
         ${tile('Junk-free run', `${E.cleanRun()}<small> days</small>`)}</div>`);
       const got = A.ACHIEVEMENTS.filter(a => s.ach[a.id]).length;
-      h += panel('Achievements', `<div class="achs">${A.ACHIEVEMENTS.map(a => `<div class="ach ${s.ach[a.id] ? 'got' : ''}" data-tip="${esc(a.desc + (a.title ? ` · Title: “${a.title}”` : '') + (a.reward ? ` · +${a.reward} coins` : ''))}" tabindex="0">
-        <span>${s.ach[a.id] ? '🏆' : '🔒'}</span><b>${a.name}</b><small>${a.desc}</small></div>`).join('')}</div>`, { right: `<span class="muted">${got} / ${A.ACHIEVEMENTS.length}</span>` });
+      h += panel('Achievements', `<div class="achs">${A.ACHIEVEMENTS.map(achCard).join('')}</div>`, { right: `<span class="muted">${got} / ${A.ACHIEVEMENTS.length}</span>` });
       const titles = A.ACHIEVEMENTS.filter(a => s.ach[a.id] && a.title);
       h += panel('Title', titles.length ? `<div class="chips"><button class="chip-btn ${!s.profile.title ? 'on' : ''}" data-a="title" data-id="">None</button>${titles.map(a => `<button class="chip-btn ${s.profile.title === a.title ? 'on' : ''}" data-a="title" data-id="${esc(a.title)}">${esc(a.title)}</button>`).join('')}</div>` : '<p class="muted">Unlock achievements to earn titles.</p>');
+    } else if (UI.jTab === 'body') {
+      h += bodyView();
     } else if (UI.jTab === 'history') {
       const byDay = {};
       s.log.slice(-250).reverse().forEach(e => (byDay[e.day] = byDay[e.day] || []).push(e));
@@ -557,12 +562,205 @@
         ? (C.status === 'signedIn' ? `<p>${GH} Linked as <b>@${esc(C.user.login)}</b>. Progress syncs automatically.</p><button class="btn ghost" data-a="tab" data-id="friends">Open Friends</button>`
           : `<p>Not linked. Sign in to back up your progress and add friends.</p><button class="btn gh" data-a="ghSignIn">${GH} Continue with GitHub</button>`)
         : '<p class="muted">Cloud features are off for this copy (no Supabase config). All data lives on this device.</p>');
+      h += remindersPanel();
       h += panel('Your data', `<p class="muted small">${E.storageOk ? 'Saved on this device.' : '⚠ This browser is blocking storage. Progress will be lost when you close the tab. Export often.'} ${s.log.length} log entries.</p>
         <div class="row-btns wrap"><button class="btn ghost" data-a="export">Export backup</button><button class="btn ghost" data-a="import">Import backup</button><button class="btn danger" data-a="reset">Reset everything</button></div>`);
       h += panel('About', '<p class="muted small">ARISE: a fitness leveling system. Coin, XP and penalty formulas are in the System Manual (the ? button). Calorie numbers are estimates from MET values and are not medical advice.</p>');
     }
     return h;
   };
+
+  const achCard = a => {
+    const got = S().ach[a.id];
+    return `<div class="ach ${got ? 'got' : ''}" data-tip="${esc(a.desc + (a.title ? ` · Title: “${a.title}”` : '') + (a.reward ? ` · +${a.reward} coins` : ''))}" tabindex="0">
+      <span>${got ? '🏆' : '🔒'}</span><b>${a.name}</b><small>${a.desc}</small></div>`;
+  };
+
+  /* ----- body metrics & goals ----- */
+  const MKEYS = Object.keys(A.METRICS);
+  const mDigits = m => (A.METRICS[m].step < 1 ? 1 : 0);
+  const mVal = (m, v) => (+v).toFixed(mDigits(m));
+  const shortDay = k => U.parseDay(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const longDay = k => U.parseDay(k).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  // Which way is "better" for this metric: the active goal decides, else lower waist / resting HR is better and weight is neutral.
+  function goodDir(m) {
+    const g = E.goalInfo(m);
+    if (g && !g.done) return g.dirDown ? -1 : 1;
+    return A.METRICS[m].lower ? -1 : 0;
+  }
+  function deltaText(m) {
+    const ser = E.bodySeries(m);
+    if (ser.length < 2) return '';
+    const a = ser[ser.length - 2], b = ser[ser.length - 1], d = +(b.v - a.v).toFixed(mDigits(m));
+    if (d === 0) return `<span class="delta">→ same as ${shortDay(a.day)}</span>`;
+    const dir = goodDir(m), good = dir !== 0 && Math.sign(d) === dir;
+    return `<span class="delta ${good ? 'good-t' : ''}">${d < 0 ? '▼' : '▲'} ${mVal(m, Math.abs(d))} ${A.METRICS[m].unit} since ${shortDay(a.day)}</span>`;
+  }
+  const weeklyPaid = () => !!S().bodyWeeks[U.weekKey(U.dayKey())];
+
+  function bodyStatusPanel() {
+    const s = S();
+    if (!s.body.length && !Object.keys(s.goals).length) return '';
+    const cards = MKEYS.map(m => {
+      const def = A.METRICS[m], l = E.bodyLatest(m), g = E.goalInfo(m);
+      if (!l) return '';
+      return `<div class="bm"><small>${def.name}</small><b>${mVal(m, l.v)}<small> ${def.unit}</small></b>
+        ${g ? `${bar(g.pct * 100, g.done ? 'thin done' : 'thin')}<span class="bm-sub">${g.done ? '🎯 Goal reached' : `${U.pct(g.pct)} of the way to ${mVal(m, g.target)}`}</span>`
+          : `<span class="bm-sub">${deltaText(m) || `Logged ${shortDay(l.day)}`}</span>`}</div>`;
+    }).join('');
+    return panel('Body', `<div class="bms">${cards}</div>`, { right: '<button class="link" data-a="goBody">Trends & goals</button>' });
+  }
+
+  function bodyView() {
+    const s = S(), m = UI.bodyM, def = A.METRICS[m];
+    const todayE = s.body.find(x => x.day === U.dayKey());
+    let h = panel('Latest', `<div class="tiles t3">${MKEYS.map(k => {
+        const l = E.bodyLatest(k), d = A.METRICS[k];
+        return tile(d.name, l ? `${mVal(k, l.v)}<small> ${d.unit}</small>` : '—', l ? deltaText(k) || `Logged ${shortDay(l.day)}` : 'No data yet');
+      }).join('')}</div>
+      <div class="row-btns"><span class="muted small">${todayE ? 'Checked in today. Log again to update it.' : weeklyPaid() ? 'Weekly check-in reward: paid ✔' : `Weekly check-in reward: ${coinI}${A.BODY_WEEKLY_REWARD}`}</span>
+      <button class="btn primary" data-a="openBody">${todayE ? 'Update today' : 'Log measurements'}</button></div>`);
+
+    const all = E.bodySeries(m), g = E.goalInfo(m);
+    const cut = UI.bodyRange === 'all' ? '' : U.addDays(U.dayKey(), -(+UI.bodyRange - 1));
+    const pts = all.filter(p => p.day >= cut);
+    let chart;
+    if (!all.length) chart = `<p class="muted">No ${def.name.toLowerCase()} readings yet. ${esc(def.tip)}</p>`;
+    else if (!pts.length) chart = `<p class="muted">No readings in this range. The last one was on ${longDay(all[all.length - 1].day)}.</p>`;
+    else chart = lineChart(`body-${m}`, { pts, m, goal: g && !g.done ? g.target : null })
+      + (pts.length === 1 ? '<p class="muted small">Log on another day to draw a trend line.</p>' : '');
+    const ranges = [{ id: '30', name: '30 d' }, { id: '90', name: '90 d' }, { id: 'all', name: 'All' }];
+    h += panel('Trend', seg(MKEYS.map(k => ({ id: k, name: A.METRICS[k].name })), m, 'bodyM') + chart,
+      { right: `<span class="mini-seg">${ranges.map(r => `<button class="${UI.bodyRange === r.id ? 'on' : ''}" data-a="bodyR" data-id="${r.id}" aria-pressed="${UI.bodyRange === r.id}">${r.name}</button>`).join('')}</span>` });
+
+    h += panel('Goals', MKEYS.map(k => {
+      const d = A.METRICS[k], gi = E.goalInfo(k), l = E.bodyLatest(k);
+      if (!gi) return `<div class="goal"><div class="g-h"><b>${d.name}</b><span class="muted small">${l ? 'No goal set' : `Log your ${d.name.toLowerCase()} first`}</span>
+        <button class="btn sm ghost" data-a="openGoal" data-id="${k}" ${l ? '' : 'disabled'}>Set goal</button></div></div>`;
+      return `<div class="goal ${gi.done ? 'done' : ''}"><div class="g-h"><b>${d.name}</b><span class="small">${mVal(k, gi.start)} → <b>${mVal(k, gi.target)}</b> ${d.unit}</span>
+        <button class="btn sm ghost" data-a="openGoal" data-id="${k}">${gi.done ? 'New goal' : 'Edit'}</button></div>
+        ${bar(gi.pct * 100, gi.done ? 'thin done' : 'thin')}
+        <small class="muted">${gi.done ? `🎯 Reached on ${shortDay(gi.doneDay)}. +${d.goalReward} coins paid.` : `${U.pct(gi.pct)} done · ${mVal(k, gi.moved)} ${d.unit} moved · ${mVal(k, gi.remaining)} ${d.unit} to go`}</small></div>`;
+    }).join('') + '<p class="muted small">Reaching a goal pays coins (weight +300, waist or resting HR +200) and counts toward the “Goal Crusher” title.</p>');
+
+    const ach = A.ACHIEVEMENTS.filter(a => a.cat === 'body');
+    h += panel('Milestones', `<div class="achs">${ach.map(achCard).join('')}</div>`, { right: `<span class="muted">${ach.filter(a => s.ach[a.id]).length} / ${ach.length}</span>` });
+
+    const rows = s.body.slice().sort((a, b) => (a.day < b.day ? 1 : -1));
+    if (rows.length) h += panel('Check-ins', `<ul class="entries">${rows.slice(0, 12).map(e => `<li class="entry"><span class="e-ic">📏</span>
+      <div class="e-b"><b>${esc(longDay(e.day))}</b><small>${MKEYS.filter(k => e[k] != null).map(k => `${A.METRICS[k].name} ${mVal(k, e[k])} ${A.METRICS[k].unit}`).join(' · ')}</small></div>
+      <button class="x" data-a="delBody" data-id="${e.day}" aria-label="Delete the check-in from ${esc(longDay(e.day))}">✕</button></li>`).join('')}</ul>`,
+      { right: rows.length > 12 ? `<span class="muted">${rows.length} total</span>` : '' });
+    h += '<p class="muted small pad">🔒 Body data never appears on your friends’ screens. With GitHub linked, it is part of your private cloud backup that only you can read. Trends are for motivation, not medical advice.</p>';
+    return h;
+  }
+
+  /* ----- line chart: one series, SVG drawn after render at the real width ----- */
+  const LC = {};
+  function lineChart(id, o) {
+    LC[id] = o;
+    const def = A.METRICS[o.m], first = o.pts[0], last = o.pts[o.pts.length - 1];
+    const label = `${def.name}: ${mVal(o.m, first.v)} ${def.unit} on ${longDay(first.day)}` + (o.pts.length > 1 ? ` to ${mVal(o.m, last.v)} ${def.unit} on ${longDay(last.day)}` : '')
+      + (o.goal != null ? `. Goal: ${mVal(o.m, o.goal)} ${def.unit}.` : '') + ' Use the arrow keys to read each point.';
+    return `<div class="lchart" data-lc="${id}" tabindex="0" role="img" aria-label="${esc(label)}"></div>
+      <details class="tbl"><summary>Table view</summary><table><thead><tr><th>Date</th><th>${def.name} (${def.unit})</th></tr></thead>
+      <tbody>${o.pts.slice().reverse().map(p => `<tr><td>${esc(longDay(p.day))}</td><td>${mVal(o.m, p.v)}</td></tr>`).join('')}</tbody></table></details>`;
+  }
+  function niceStep(span, n) {
+    const raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * mag; // 1-2-5 steps keep tick labels exact
+  }
+  function drawLineCharts() {
+    document.querySelectorAll('[data-lc]').forEach(el => {
+      const o = LC[el.dataset.lc];
+      if (!o || !o.pts.length || !el.clientWidth) return;
+      const W = el.clientWidth, Ht = 180, padL = 40, padR = 12, padT = 20, padB = 26;
+      const def = A.METRICS[o.m], pts = o.pts, n = pts.length, single = n === 1;
+      const vals = pts.map(p => p.v).concat(o.goal != null ? [o.goal] : []);
+      let lo = Math.min(...vals), hi = Math.max(...vals);
+      const minSpan = o.m === 'rhr' ? 6 : 2;
+      if (hi - lo < minSpan) { const c = (hi + lo) / 2; lo = c - minSpan / 2; hi = c + minSpan / 2; }
+      const step = niceStep(hi - lo, 3);
+      lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+      const t = p => U.parseDay(p.day).getTime(), t0 = t(pts[0]), tspan = Math.max(t(pts[n - 1]) - t0, 1);
+      const x = p => (single ? (padL + W - padR) / 2 : padL + ((t(p) - t0) / tspan) * (W - padL - padR));
+      const y = v => padT + (1 - (v - lo) / (hi - lo)) * (Ht - padT - padB);
+      const tl = v => (Number.isInteger(step) ? fmt(Math.round(v)) : v.toFixed(1));
+      let svg = `<svg width="${W}" height="${Ht}" viewBox="0 0 ${W} ${Ht}" aria-hidden="true">`;
+      for (let v = lo; v <= hi + step / 2; v += step) svg += `<line class="lc-grid" x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}"/><text class="lc-tick" x="${padL - 6}" y="${y(v) + 4}" text-anchor="end">${tl(v)}</text>`;
+      const xl = (p, anchor) => `<text class="lc-tick" x="${x(p)}" y="${Ht - 6}" text-anchor="${anchor}">${shortDay(p.day)}</text>`;
+      svg += single ? xl(pts[0], 'middle') : xl(pts[0], 'start') + xl(pts[n - 1], 'end');
+      if (o.goal != null) {
+        const gy = y(o.goal), above = gy - padT > 16;
+        svg += `<line class="lc-goal" x1="${padL}" x2="${W - padR}" y1="${gy}" y2="${gy}"/><text class="lc-goal-t" x="${padL + 4}" y="${above ? gy - 6 : gy + 14}">Goal ${mVal(o.m, o.goal)} ${def.unit}</text>`;
+      }
+      if (!single) svg += `<path class="lc-line" d="${pts.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(1)},${y(p.v).toFixed(1)}`).join('')}"/>`;
+      pts.forEach((p, i) => { if (n <= 24 || i === n - 1) svg += `<circle class="lc-dot" cx="${x(p)}" cy="${y(p.v)}" r="4"/>`; });
+      // Latest value: label on the side away from the incoming segment, kept inside the plot.
+      const lp = pts[n - 1], lyp = y(lp.v), fromAbove = pts.some((p, i) => i < n - 1 && x(p) > W - padR - 72 && p.v > lp.v);
+      let ly = fromAbove ? lyp + 20 : lyp - 10;
+      if (ly - 12 < padT - 8) ly = lyp + 20;
+      if (ly > Ht - padB - 2) ly = lyp - 10;
+      svg += `<text class="lc-last" x="${single ? x(lp) : W - padR}" y="${ly}" text-anchor="${single ? 'middle' : 'end'}">${mVal(o.m, lp.v)} ${def.unit}</text>`;
+      svg += `<line class="lc-cross" x1="0" x2="0" y1="${padT - 6}" y2="${Ht - padB}" visibility="hidden"/><circle class="lc-hot" r="6" visibility="hidden"/></svg>`;
+      el.innerHTML = svg;
+      const cross = el.querySelector('.lc-cross'), hot = el.querySelector('.lc-hot');
+      let idx = -1;
+      const show = i => {
+        idx = i;
+        const p = pts[i], px = x(p), py = y(p.v);
+        cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.setAttribute('visibility', 'visible');
+        hot.setAttribute('cx', px); hot.setAttribute('cy', py); hot.setAttribute('visibility', 'visible');
+        const r = el.getBoundingClientRect();
+        placeTip(`${longDay(p.day)}: ${mVal(o.m, p.v)} ${def.unit}`, r.left + px, r.top + py - 6, r.top + py + 6);
+      };
+      const hide = () => { idx = -1; cross.setAttribute('visibility', 'hidden'); hot.setAttribute('visibility', 'hidden'); tip.hidden = true; };
+      const nearest = e => {
+        const mx = e.clientX - el.getBoundingClientRect().left;
+        let best = 0, bd = Infinity;
+        pts.forEach((p, i) => { const dd = Math.abs(x(p) - mx); if (dd < bd) { bd = dd; best = i; } });
+        if (best !== idx) show(best);
+      };
+      el.addEventListener('pointermove', nearest);
+      el.addEventListener('pointerdown', nearest);
+      el.addEventListener('pointerleave', hide);
+      el.addEventListener('blur', hide);
+      el.addEventListener('focus', () => show(n - 1));
+      el.addEventListener('keydown', e => {
+        const k = e.key;
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(k)) return;
+        e.preventDefault();
+        const cur = idx < 0 ? n - 1 : idx;
+        show(k === 'Home' ? 0 : k === 'End' ? n - 1 : U.clamp(cur + (k === 'ArrowLeft' ? -1 : 1), 0, n - 1));
+      });
+    });
+  }
+  let resizeT = 0;
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(drawLineCharts, 150); });
+
+  /* ----- reminders settings ----- */
+  const hourLabel = h => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+  function remindersPanel() {
+    const R = A.reminders, p = S().profile.reminders, perm = R.permission();
+    if (!R.supported) return panel('Reminders', '<p class="muted small">This browser can’t show notifications here. Open ARISE from its https address (your GitHub Pages link). On iPhone or iPad: tap Share → Add to Home Screen, then open ARISE from the home screen (iOS 16.4 or later).</p>');
+    const opts = (from, to, cur) => { let o = ''; for (let h = from; h <= to; h++) o += `<option value="${h}" ${h === cur ? 'selected' : ''}>${hourLabel(h)}</option>`; return o; };
+    let status;
+    if (!p.enabled) status = '<span class="muted">Off.</span>';
+    else if (perm !== 'granted') status = '<span class="warn-t">⚠ Notifications are blocked for this site. Allow them in your browser or phone settings.</span>';
+    else if (R.pushActive) status = '<span class="good-t">✔ On with push: reminders arrive even when ARISE is closed.</span>';
+    else if (R.pushError) status = `<span class="warn-t">On while ARISE is open. Push failed: ${esc(R.pushError)}</span>`;
+    else if (R.pushConfigured() && C.status !== 'signedIn') status = 'On while ARISE is open. Link GitHub to also get them when the app is closed.';
+    else status = 'On while ARISE is open or recently used. This copy has no push server, so a fully closed app can’t remind you.';
+    const dis = p.enabled ? '' : 'disabled';
+    return panel('Reminders', `<p class="small">${status}</p>
+      <div class="form rem">
+        <label class="check"><input type="checkbox" data-rem="streak" ${p.streak ? 'checked' : ''} ${dis}><span>Streak warning if you haven’t trained yet</span><select data-rem="streakHour" ${dis} aria-label="Streak warning time">${opts(12, 23, p.streakHour)}</select></label>
+        <label class="check"><input type="checkbox" data-rem="quest" ${p.quest ? 'checked' : ''} ${dis}><span>Daily Quest nudge if objectives are left</span><select data-rem="questHour" ${dis} aria-label="Quest nudge time">${opts(5, 23, p.questHour)}</select></label>
+        <label class="check"><input type="checkbox" data-rem="friends" ${p.friends ? 'checked' : ''} ${dis || (C.configured ? '' : 'disabled')}><span>A friend passes you on the weekly leaderboard${C.configured ? '' : ' <small>(needs GitHub link)</small>'}</span></label>
+      </div>
+      <div class="row-btns wrap">${p.enabled ? `<button class="btn ghost" data-a="remTest" ${perm === 'granted' ? '' : 'disabled'}>Send a test</button><button class="btn ghost" data-a="remOff">Turn off</button>` : '<button class="btn primary" data-a="remOn">Turn on reminders</button>'}</div>
+      ${/iPad|iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone ? '<p class="muted small">On iPhone, notifications only work after Share → Add to Home Screen.</p>' : ''}`);
+  }
 
   function heatCalendar() {
     const t = U.dayKey();
@@ -669,6 +867,38 @@
       ${!E.quests().vow.broken ? '<p class="bad-t small">This breaks today’s Vow of Discipline.</p>' : ''}`;
   };
 
+  SHEETS.body = function () {
+    const sh = UI.sheet;
+    let h = `<div class="sheet-head"><span class="sh-ic">📏</span><div><b>Body check-in</b><small>${esc(longDay(U.dayKey()))} · fill in any or all</small></div>
+      <button class="x" data-a="closeSheet" aria-label="Close">✕</button></div><form data-form="body" novalidate>`;
+    h += MKEYS.map(k => {
+      const d = A.METRICS[k], l = E.bodyLatest(k);
+      return `<label class="field">${d.name} (${d.unit})<input type="number" inputmode="decimal" name="${k}" data-in="${k}" data-raw min="${d.min}" max="${d.max}" step="any" value="${sh[k] === '' || sh[k] == null ? '' : esc(sh[k])}" placeholder="${l ? `Last: ${mVal(k, l.v)}` : ''}"><small>${esc(d.tip)}</small></label>`;
+    }).join('');
+    h += `<p class="muted small">${weeklyPaid() ? 'This week’s check-in reward is already paid.' : `First check-in this week: +${A.BODY_WEEKLY_REWARD} coins.`} A weight reading also updates your calorie estimates.</p>
+      <button class="btn primary block big" type="submit">Save check-in</button></form>`;
+    return h;
+  };
+  SHEETS.goal = function () {
+    const sh = UI.sheet, m = sh.m, d = A.METRICS[m], l = E.bodyLatest(m), gi = E.goalInfo(m);
+    return `<div class="sheet-head"><span class="sh-ic">🎯</span><div><b>${d.name} goal</b><small>${l ? `Now ${mVal(m, l.v)} ${d.unit} (${shortDay(l.day)})` : 'No reading yet'}</small></div>
+      <button class="x" data-a="closeSheet" aria-label="Close">✕</button></div>
+      <form data-form="goal" novalidate><label class="field">Target (${d.unit})<input class="big-in" type="number" inputmode="decimal" name="target" data-in="target" data-raw min="${d.min}" max="${d.max}" step="any" value="${sh.target === '' ? '' : esc(sh.target)}"></label>
+      <div id="preview" class="preview">${PREVIEWS.goal()}</div>
+      <button class="btn primary block big" type="submit">Save goal</button>
+      ${gi ? `<button class="btn ghost block" type="button" data-a="clearGoal" data-id="${m}">Remove goal</button>` : ''}</form>`;
+  };
+  PREVIEWS.goal = function () {
+    const sh = UI.sheet, m = sh.m, d = A.METRICS[m], l = E.bodyLatest(m), tg = parseFloat(sh.target);
+    const foot = `<p class="muted small">Reaching it pays +${d.goalReward} coins once and counts toward the “Goal Crusher” title.</p>`;
+    if (!l || !Number.isFinite(tg)) return foot;
+    const diff = tg - l.v;
+    const wk = m === 'weight' && Math.abs(diff) >= 0.5 ? Math.ceil(Math.abs(diff) / 0.5) : 0;
+    return `<div class="pv-grid"><div><small>Change needed</small><b>${diff > 0 ? '+' : diff < 0 ? '−' : ''}${mVal(m, Math.abs(diff))}<small> ${d.unit}</small></b></div>
+      <div><small>Reward</small><b class="good-t">+${d.goalReward}</b></div></div>
+      ${wk ? `<p class="muted small">At a steady 0.5 kg a week, that is about ${wk} week${wk === 1 ? '' : 's'}.</p>` : ''}${foot}`;
+  };
+
   SHEETS.friend = function () {
     const f = C.friends.find(x => x.id === UI.sheet.id);
     if (!f) return '<p class="muted">Friend not found.</p>';
@@ -748,7 +978,11 @@
       <h3>6 · Rifts and ranks</h3>
       <p>A Rift boss spawns every Monday. Workouts deal damage = EP × 2 × (1 + STR/100) × (1 + weapon ATK/100). Clear it by Sunday for big rewards. Ranks E → D → C → B → A → S → SS need a level <i>and</i> a Rank Trial (streak, weekly minutes, junk-free days, Rifts). Higher ranks unlock better gear and more artifact slots.</p>
       <h3>7 · Levels</h3>
-      <p>XP to the next level = 60 × level<sup>1.25</sup>. Max level 100.</p></div>`,
+      <p>XP to the next level = 60 × level<sup>1.25</sup>. Max level 100.</p>
+      <h3>8 · Body metrics and goals</h3>
+      <p>Log weight, waist and resting heart rate from Log → Recover or Journal → Body. One check-in a week pays ${A.BODY_WEEKLY_REWARD} coins. Set a goal for any metric: reaching it pays ${A.METRICS.weight.goalReward} coins (weight) or ${A.METRICS.waist.goalReward} (waist, resting HR). Milestones on the way (2, 5 and 10 kg moved, half-way, a smaller waist, a calmer heart) grant titles. Body data never appears on friends’ screens.</p>
+      <h3>9 · Reminders</h3>
+      <p>Turn them on in Journal → Settings: a streak warning if you haven’t trained by your chosen hour, a Daily Quest nudge, and an alert when a friend passes you on the weekly leaderboard. Without a push server they work while ARISE is open; with one (SETUP.md Part 3) they arrive even when it is closed.</p></div>`,
     });
   }
 
@@ -879,6 +1113,25 @@
     const r = await C.remove(+el.dataset.id);
     if (!r.ok) toast(r.msg, 'bad'); else closeSheet();
   };
+  H.goBody = () => { UI.tab = 'journal'; UI.jTab = 'body'; UI.sheet = null; renderSheet(); render(); window.scrollTo(0, 0); };
+  H.openBody = () => {
+    const t = S().body.find(x => x.day === U.dayKey()) || {};
+    UI.sheet = { type: 'body' };
+    MKEYS.forEach(k => { UI.sheet[k] = t[k] != null ? t[k] : ''; });
+    renderSheet();
+  };
+  H.bodyM = el => { UI.bodyM = el.dataset.id; render(); };
+  H.bodyR = el => { UI.bodyRange = el.dataset.id; render(); };
+  H.openGoal = el => { const m = el.dataset.id, g = S().goals[m]; UI.sheet = { type: 'goal', m, target: g && !g.done ? g.target : '' }; renderSheet(); };
+  H.clearGoal = el => { if (confirm('Remove this goal?')) { E.clearGoal(el.dataset.id); closeSheet(); toast('Goal removed'); } };
+  H.delBody = el => { if (confirm('Delete this check-in? Rewards already paid are kept.')) E.deleteBody(el.dataset.id); };
+  H.remOn = async el => {
+    el.disabled = true;
+    const r = await A.reminders.enable();
+    if (!r.ok) { toast(r.msg, 'bad'); render(); } else toast('Reminders are on', 'good');
+  };
+  H.remOff = async () => { await A.reminders.disable(); toast('Reminders are off'); };
+  H.remTest = async () => { if (!(await A.reminders.test())) toast('Could not show a notification. Check your browser settings.', 'bad'); };
   H.copyInvite = async () => {
     const link = C.inviteLink();
     try { await navigator.clipboard.writeText(link); toast('Invite link copied', 'good'); }
@@ -899,6 +1152,18 @@
     const fd = new FormData(f);
     E.updateProfile({ name: fd.get('name'), weight: fd.get('weight'), hardcore: fd.get('hardcore') === 'on', sound: fd.get('sound') === 'on' });
     toast('Settings saved', 'good');
+  };
+  FORMS.body = f => {
+    const fd = new FormData(f), vals = {};
+    MKEYS.forEach(k => { vals[k] = String(fd.get(k) || '').trim().replace(',', '.'); });
+    const r = E.logBody(vals);
+    if (!r.ok) { toast(r.msg, 'bad'); return; }
+    closeSheet(); Sfx.play('log'); toast('Body check-in saved', 'good');
+  };
+  FORMS.goal = f => {
+    const m = UI.sheet.m, r = E.setGoal(m, String(new FormData(f).get('target') || '').trim().replace(',', '.'));
+    if (!r.ok) { toast(r.msg, 'bad'); return; }
+    closeSheet(); Sfx.play('quest'); toast(`${A.METRICS[m].name} goal set`, 'good');
   };
   FORMS.addFriend = async f => {
     const login = new FormData(f).get('login');
@@ -933,10 +1198,16 @@
     const el = e.target.closest('[data-in]');
     if (!el || !UI.sheet) return;
     const k = el.dataset.in;
-    UI.sheet[k] = el.type === 'range' || el.type === 'number' ? +el.value : el.value;
+    UI.sheet[k] = 'raw' in el.dataset ? el.value : el.type === 'range' || el.type === 'number' ? +el.value : el.value;
     if (k === 'minutes') { const o = $('#durv'); if (o) o.textContent = el.value; }
     if (k === 'u') { const o = $('#uv'); if (o) o.textContent = el.value; }
     updatePreview();
+  });
+  document.addEventListener('change', e => {
+    const el = e.target.closest('[data-rem]');
+    if (!el) return;
+    E.setReminders({ [el.dataset.rem]: el.type === 'checkbox' ? el.checked : +el.value });
+    A.reminders.sync();
   });
   document.addEventListener('submit', e => {
     const f = e.target.closest('form[data-form]');
@@ -958,17 +1229,20 @@
 
   // tooltip (text only, never HTML)
   const tip = $('#tip');
+  function placeTip(text, cx, top, bottom) {
+    tip.textContent = text;
+    tip.hidden = false;
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let y = top - th - 8;
+    if (y < 8) y = bottom + 8;
+    tip.style.left = U.clamp(cx - tw / 2, 8, innerWidth - tw - 8) + 'px';
+    tip.style.top = y + 'px';
+  }
   function showTip(el) {
     const t = el.dataset.tip;
     if (!t) return;
-    tip.textContent = t;
-    tip.hidden = false;
-    const r = el.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
-    const x = U.clamp(r.left + r.width / 2 - tw / 2, 8, innerWidth - tw - 8);
-    let y = r.top - th - 8;
-    if (y < 8) y = r.bottom + 8;
-    tip.style.left = x + 'px';
-    tip.style.top = y + 'px';
+    const r = el.getBoundingClientRect();
+    placeTip(t, r.left + r.width / 2, r.top, r.bottom);
   }
   document.addEventListener('pointerover', e => { const el = e.target.closest('[data-tip]'); if (el) showTip(el); });
   document.addEventListener('pointerout', e => { const el = e.target.closest('[data-tip]'); if (el && !el.contains(e.relatedTarget)) tip.hidden = true; });
@@ -1016,7 +1290,7 @@
   let lastDay = U.dayKey();
   function tick() {
     const k = U.dayKey();
-    if (k !== lastDay) { lastDay = k; E.settle(); }
+    if (k !== lastDay) { lastDay = k; E.settle(); A.reminders.schedule(); }
     const r = $('#reset-in');
     if (r) r.textContent = untilMidnight();
   }
@@ -1024,8 +1298,12 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tick(); updateChrome(); } });
 
   /* ================= boot ================= */
+  const Rm = A.reminders;
+  Rm.onInApp = m => { if (m.tag === 'arise-friend') toast(m.title, 'gold'); else sysWin({ title: m.title, body: m.body, big: '🔔' }); };
+  Rm.onChange = () => { if (UI.tab === 'journal' && UI.jTab === 'settings') scheduleRender(); };
   E.boot();
   render();
   if (!E.storageOk) toast('Storage is blocked in this browser: export backups often', 'bad');
   C.init();
+  Rm.sync();
 })(window.ARISE);
