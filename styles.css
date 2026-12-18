@@ -115,35 +115,34 @@ a { color: var(--c1); }
 .dot { position: absolute; top: 8px; right: calc(50% - 18px); width: 8px; height: 8px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 8px var(--bad); }
 
 /* ---------- panels ---------- */
-/* Holographic glass window: translucent body, glowing outer frame, faint inner frame,
-   corner brackets and a light that runs along the top edge. */
+/* Arcane window: an ornate SVG frame (js/frames.js) drawn as a 9-slice border-image — double line,
+   concave corners holding rune sigils, studs on the band — with a gem crest on the top line,
+   a clasp on the bottom line and a light that runs along the top edge.
+   Geometry: the art's 64-unit corners render at 36px with a 6px outset, so the outer line sits
+   ~2px inside the border box and the inner line ~9px inside. Pseudo-elements are placed from the
+   padding box, hence the border widths in their offsets. */
 .panel {
-  --win: color-mix(in srgb, var(--c1) 48%, transparent);
-  position: relative; margin: 16px 0; padding: 16px 15px 15px; border-radius: 3px;
-  background:
-    linear-gradient(118deg, transparent 0 34%, rgba(255, 255, 255, .03) 34% 34.6%, transparent 34.6% 71%, rgba(255, 255, 255, .022) 71% 71.4%, transparent 71.4%),
-    radial-gradient(120% 70% at 0% 0%, color-mix(in srgb, var(--c1) 10%, transparent), transparent 62%),
-    radial-gradient(90% 60% at 100% 100%, color-mix(in srgb, var(--c2) 12%, transparent), transparent 60%),
-    linear-gradient(180deg, rgba(9, 18, 40, .84), rgba(5, 11, 26, .9));
-  border: 1px solid var(--win);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 0 16px color-mix(in srgb, var(--c1) 22%, transparent),
-    inset 0 0 26px color-mix(in srgb, var(--c1) 8%, transparent), 0 14px 34px rgba(0, 0, 0, .5);
+  position: relative; margin: 26px 0; padding: 8px 6px 6px;
+  border: solid transparent; border-width: 12px 10px;
+  border-image: var(--frame) 64 fill / 36px / 6px stretch;
 }
-.panel::after { content: ''; position: absolute; inset: 4px; border: 1px solid color-mix(in srgb, var(--c1) 15%, transparent); border-radius: 2px; pointer-events: none; }
-.panel::before {
-  content: ''; position: absolute; inset: -3px; pointer-events: none;
-  background:
-    linear-gradient(var(--c1), var(--c1)) top left / 14px 2px no-repeat,
-    linear-gradient(var(--c1), var(--c1)) top left / 2px 14px no-repeat,
-    linear-gradient(var(--c1), var(--c1)) top right / 14px 2px no-repeat,
-    linear-gradient(var(--c1), var(--c1)) top right / 2px 14px no-repeat,
-    linear-gradient(var(--c1), var(--c1)) bottom left / 14px 2px no-repeat,
-    linear-gradient(var(--c1), var(--c1)) bottom left / 2px 14px no-repeat,
-    linear-gradient(var(--c1), var(--c1)) bottom right / 14px 2px no-repeat,
-    linear-gradient(var(--c1), var(--c1)) bottom right / 2px 14px no-repeat;
-  filter: drop-shadow(0 0 4px var(--c1));
+.panel::before { /* crest + clasp */
+  content: ''; position: absolute; top: -22px; bottom: -17px; left: -18px; right: -18px; z-index: 2; pointer-events: none;
+  background: var(--crest) 50% 0 / 150px 24px no-repeat, var(--pend) 50% 100% / 80px 14px no-repeat,
+    var(--side) left 1.9px top 50% / 16px 48px no-repeat, var(--side) right 1.9px top 50% / 16px 48px no-repeat;
 }
-.fx-sweep { position: absolute; top: -1px; left: 0; right: 0; height: 1px; overflow: hidden; pointer-events: none; z-index: 1; }
+.panel::after { /* aura light falling from the crest, breathing slowly (opacity only: cheap to animate) */
+  content: ''; position: absolute; inset: -3px -1px; pointer-events: none;
+  background:
+    radial-gradient(55% 34% at 50% 0%, color-mix(in srgb, var(--c1) 14%, transparent), transparent 80%),
+    radial-gradient(60% 40% at 50% 100%, color-mix(in srgb, var(--c2) 13%, transparent), transparent 80%);
+  animation: breathe 6s ease-in-out infinite;
+}
+.panel:nth-child(2n)::after { animation-delay: -2s; }
+.panel:nth-child(3n)::after { animation-delay: -4s; }
+@keyframes breathe { 50% { opacity: .45; } }
+.warn-panel { --frame: var(--frame-warn); --crest: var(--crest-warn); --pend: var(--pend-warn); --side: var(--side-warn); }
+.fx-sweep { position: absolute; top: -10.9px; left: 6px; right: 6px; height: 1.6px; overflow: hidden; pointer-events: none; z-index: 1; }
 .fx-sweep::before {
   content: ''; position: absolute; top: 0; left: 0; width: 34%; height: 1px;
   background: linear-gradient(90deg, transparent, #fff, transparent); box-shadow: 0 0 10px var(--c1), 0 0 4px #fff;
@@ -169,7 +168,6 @@ a { color: var(--c1); }
 .ph-center .ph-t::before { display: none; }
 .panel > *:not(.fx-sweep) { position: relative; z-index: 1; }
 .gold-t { color: var(--gold); }
-.warn-panel { border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
 
 .muted { color: var(--text2); }
 .small { font-size: 13px; }
@@ -509,10 +507,11 @@ small .gh-i { width: 12px; height: 12px; vertical-align: -1px; }
 .sheet-bg { position: absolute; inset: 0; background: rgba(2, 5, 12, .72); backdrop-filter: blur(3px); animation: fade .2s; }
 .sheet {
   position: relative; width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; overscroll-behavior: contain;
-  padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); border-radius: 4px 4px 0 0;
-  background: radial-gradient(110% 50% at 50% 0%, color-mix(in srgb, var(--c1) 12%, transparent), transparent 70%), linear-gradient(180deg, rgba(10, 20, 44, .97), rgba(5, 11, 26, .98));
-  border: 1px solid color-mix(in srgb, var(--c1) 60%, transparent); border-bottom: 0;
-  box-shadow: 0 -10px 40px rgba(0, 0, 0, .5), 0 0 30px color-mix(in srgb, var(--c1) 22%, transparent), inset 0 1px 0 color-mix(in srgb, var(--c1) 50%, transparent);
+  padding: 8px 8px calc(18px + env(safe-area-inset-bottom));
+  border: solid transparent; border-width: 14px 10px 0;
+  border-image: var(--frame) 64 fill / 36px 36px 0 / 0 stretch; /* open at the bottom: the sheet rises from the screen edge */
+  background: radial-gradient(100% 40% at 50% 0%, color-mix(in srgb, var(--c1) 12%, transparent), transparent 70%) padding-box;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, .5);
   animation: up .25s cubic-bezier(.2, .9, .3, 1.1); outline: none;
 }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
@@ -542,23 +541,27 @@ input[type="range"] { width: 100%; accent-color: var(--c1); height: 28px; }
 /* ---------- system windows ---------- */
 .overlay { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; background: rgba(2, 5, 12, .78); backdrop-filter: blur(4px); animation: fade .2s; overflow-y: auto; }
 .syswin {
-  position: relative; width: 100%; max-width: 420px; padding: 20px 20px 18px; border-radius: 3px; text-align: left;
-  background:
-    linear-gradient(118deg, transparent 0 30%, rgba(255, 255, 255, .035) 30% 30.7%, transparent 30.7% 66%, rgba(255, 255, 255, .025) 66% 66.5%, transparent 66.5%),
-    radial-gradient(100% 60% at 50% 0%, color-mix(in srgb, var(--c1) 16%, transparent), transparent 70%),
-    linear-gradient(180deg, rgba(9, 18, 42, .95), rgba(4, 9, 22, .97));
-  border: 1px solid color-mix(in srgb, var(--c1) 75%, transparent);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 0 34px var(--glow), 0 0 90px color-mix(in srgb, var(--c1) 14%, transparent), inset 0 0 40px color-mix(in srgb, var(--c1) 10%, transparent);
+  position: relative; isolation: isolate; width: 100%; max-width: 420px; padding: 14px 12px 10px; text-align: left;
+  border: solid transparent; border-width: 16px 12px;
+  border-image: var(--frame) 64 fill / 40px / 6px stretch;
+  box-shadow: 0 0 60px color-mix(in srgb, var(--c1) 16%, transparent);
   animation: holoOpen .55s cubic-bezier(.2, .8, .2, 1) both;
 }
-.syswin::before { content: ''; position: absolute; inset: 5px; border: 1px solid color-mix(in srgb, var(--c1) 22%, transparent); pointer-events: none; }
+/* crest + clasp, as on panels; the outer line sits 2.75px inside the border box */
+.syswin::before {
+  content: ''; position: absolute; top: -27.75px; bottom: -21.75px; left: -20px; right: -20px; z-index: 2; pointer-events: none;
+  background: var(--crest) 50% 0 / 180px 29px no-repeat, var(--pend) 50% 100% / 96px 17px no-repeat,
+    var(--side) left 1.75px top 50% / 18px 54px no-repeat, var(--side) right 1.75px top 50% / 18px 54px no-repeat;
+}
 @keyframes holoOpen {
   0% { transform: scale(.55, .01); opacity: 0; filter: brightness(3); }
   40% { transform: scale(1, .01); opacity: 1; filter: brightness(3); }
   100% { transform: none; opacity: 1; filter: none; }
 }
-.syswin::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .025) 0 1px, transparent 1px 3px); }
+.syswin::after { /* the rune circle turning behind the text */
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .13;
+  background: var(--circle) 50% 50% / min(300px, 92%) auto no-repeat;
+}
 @keyframes pop { from { transform: scale(.9); opacity: 0; } }
 .sys-head {
   display: block; width: max-content; margin: 0 auto 14px; padding: 5px 20px 5px calc(20px + .34em);
@@ -567,7 +570,7 @@ input[type="range"] { width: 100%; accent-color: var(--c1); height: 28px; }
   box-shadow: inset 0 0 12px color-mix(in srgb, var(--c1) 18%, transparent);
 }
 .syswin.levelup { animation: holoOpen .55s cubic-bezier(.2, .8, .2, 1) both, pulse 2.4s .6s ease-in-out infinite; }
-@keyframes pulse { 50% { box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 0 60px var(--c1), 0 0 120px color-mix(in srgb, var(--c1) 25%, transparent), inset 0 0 50px color-mix(in srgb, var(--c1) 16%, transparent); } }
+@keyframes pulse { 50% { box-shadow: 0 0 70px color-mix(in srgb, var(--c1) 45%, transparent), 0 0 130px color-mix(in srgb, var(--c1) 22%, transparent); } }
 .syswin h2 { margin: 6px 0 8px; font: 700 26px/1.1 var(--head); letter-spacing: .04em; text-align: center; }
 .syswin > p { text-align: center; color: var(--text2); font-size: 14px; }
 .sys-big { font-size: 56px; text-align: center; line-height: 1.1; }
@@ -576,7 +579,7 @@ input[type="range"] { width: 100%; accent-color: var(--c1); height: 28px; }
 .rank-big { margin: 0 auto; width: 110px; height: 124px; display: grid; place-items: center; font: 700 64px var(--head); color: var(--rc); text-shadow: 0 0 24px var(--rc);
   clip-path: polygon(50% 0, 100% 22%, 100% 78%, 50% 100%, 0 78%, 0 22%); background: linear-gradient(160deg, color-mix(in srgb, var(--rc) 40%, #0b1222), #0b1222); animation: glowIn 1s ease; }
 @keyframes glowIn { from { transform: scale(1.6); opacity: 0; filter: blur(6px); } }
-.syswin.levelup, .syswin.rankup { border-width: 2px; }
+
 .syswin.manual { max-width: 560px; }
 .manual-body { max-height: 60vh; overflow-y: auto; font-size: 13px; color: var(--text2); padding-right: 4px; }
 .manual-body h3 { margin: 14px 0 4px; font: 700 15px var(--head); letter-spacing: .1em; color: var(--c1); text-transform: uppercase; }

@@ -1,9 +1,9 @@
 /* ARISE service worker: offline app shell. Bump VERSION when files change. */
-const VERSION = 'arise-v3';
+const VERSION = 'arise-v4';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/badge-72.png',
-  'js/data.js', 'js/engine.js', 'js/fx.js', 'js/config.js', 'js/health.js', 'js/cloud.js', 'js/reminders.js', 'js/ui.js', 'vendor/supabase.js',
+  'js/data.js', 'js/engine.js', 'js/fx.js', 'js/frames.js', 'js/config.js', 'js/health.js', 'js/cloud.js', 'js/reminders.js', 'js/ui.js', 'vendor/supabase.js',
   'fonts/rajdhani-500.woff2', 'fonts/rajdhani-600.woff2', 'fonts/rajdhani-700.woff2',
   'fonts/inter-400.woff2', 'fonts/inter-500.woff2', 'fonts/inter-600.woff2', 'fonts/inter-700.woff2',
 ];

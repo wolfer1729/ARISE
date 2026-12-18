@@ -107,6 +107,7 @@
     const st = document.documentElement.style;
     st.setProperty('--c1', a.c1); st.setProperty('--c2', a.c2); st.setProperty('--chart', a.chart);
     if (A.fx) A.fx.setColor(a.c1);
+    if (A.frames) A.frames.apply(a.c1, a.c2);
   }
 
   /* ================= render loop ================= */
@@ -1024,8 +1025,8 @@
     if (!root.firstChild) {
       root.innerHTML = `<div class="overlay ob"><div class="syswin" role="dialog" aria-modal="true" aria-labelledby="ob-t">
         <div class="sys-head">◈ SYSTEM</div>
-        <h2 id="ob-t">You have been chosen</h2>
-        <p>You have met the requirements to become a <b>Player</b>. From now on, every workout makes you stronger, and every junk-food binge costs you.</p>
+        <h2 id="ob-t">Your training begins</h2>
+        <p>The System will keep your record from today. Every workout makes you stronger, and every junk-food binge costs you.</p>
         <div id="ob-gh"></div>
         <form data-form="onboard" class="form">
           <label>Player name<input name="name" maxlength="24" required autocomplete="nickname"></label>
