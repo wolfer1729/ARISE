@@ -41,8 +41,9 @@
   /* ================= small helpers ================= */
   const coinI = '<i class="coin-i" aria-hidden="true"></i>';
   const num = x => (Number.isFinite(+x) ? +x : 0);
+  const SWEEP = '<i class="fx-sweep" aria-hidden="true"></i>'; // light running along a window's top edge
   const panel = (title, body, o = {}) =>
-    `<section class="panel ${o.cls || ''}"${o.id ? ` id="${o.id}"` : ''}><header class="ph"><span class="ph-t">${title}</span>${o.right ? `<span class="ph-r">${o.right}</span>` : ''}</header>${body}</section>`;
+    `<section class="panel ${o.cls || ''}"${o.id ? ` id="${o.id}"` : ''}>${SWEEP}<header class="ph"><span class="ph-t">${title}</span>${o.right ? `<span class="ph-r">${o.right}</span>` : ''}</header>${body}</section>`;
   const bar = (pct, cls = '', color) =>
     `<div class="bar ${cls}"><i style="width:${U.clamp(num(pct), 0, 100).toFixed(1)}%${color ? `;background:${color}` : ''}"></i></div>`;
   const tile = (label, value, sub) => `<div class="tile"><small>${label}</small><b>${value}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
@@ -105,17 +106,24 @@
     const a = A.AURAS.find(x => x.id === S().profile.aura) || A.AURAS[0];
     const st = document.documentElement.style;
     st.setProperty('--c1', a.c1); st.setProperty('--c2', a.c2); st.setProperty('--chart', a.chart);
+    if (A.fx) A.fx.setColor(a.c1);
   }
 
   /* ================= render loop ================= */
-  let raf = 0;
+  let raf = 0, lastViewKey = '', enterT = 0;
   function scheduleRender() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
   function render() {
     applyAura();
     updateChrome();
     if (!S().profile.onboarded) { $('#view').innerHTML = ''; renderOnboarding(); return; }
     if ($('#ob-root').firstChild) $('#ob-root').innerHTML = '';
-    $('#view').innerHTML = (VIEWS[UI.tab] || VIEWS.status)();
+    const view = $('#view'), key = [UI.tab, UI.tab === 'journal' ? UI.jTab : UI.tab === 'log' ? UI.logTab : UI.tab === 'shop' ? UI.shopTab : ''].join('/');
+    view.innerHTML = (VIEWS[UI.tab] || VIEWS.status)();
+    if (key !== lastViewKey) { // a new screen: its windows materialize one after another
+      lastViewKey = key;
+      view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter');
+      clearTimeout(enterT); enterT = setTimeout(() => view.classList.remove('enter'), 900);
+    }
     drawLineCharts();
     if (UI.sheet) renderSheet();
   }
@@ -145,22 +153,21 @@
   VIEWS.status = function () {
     const s = S(), li = E.levelInfo(), d = E.derived(), cls = E.classInfo(), rank = E.rank(), pts = E.freePoints();
     const today = E.day(U.dayKey());
-    let h = `<section class="panel hero">
-      <div class="hero-top">
-        <div class="avatar-ring" style="--rc:${rank.color}">${C.user && C.user.avatar ? avatar(C.user.avatar, cls.icon, 'big') : `<span class="cls-ic">${cls.icon}</span>`}</div>
-        <div class="who">
-          <div class="pname">${esc(s.profile.name)}</div>
-          <div class="ptitle">${s.profile.title ? `“${esc(s.profile.title)}”` : '<span class="muted">No title equipped</span>'}</div>
-          <div class="pclass"><span>${cls.icon}</span> ${esc(cls.name)} <span class="muted">· ${cls.key === 'novice' ? 'Unclassed' : TIER[cls.tier]}</span></div>
-        </div>
+    const xpPct = li.max ? 100 : (li.into / li.need) * 100;
+    let h = `<section class="panel hero">${SWEEP}
+      <header class="ph ph-center"><span class="ph-t">Status</span></header>
+      <div class="st-top">
+        <div class="st-lv"><b>${li.level}</b><small>Level</small></div>
+        <dl class="st-id">
+          <div><dt>Name</dt><dd>${C.user && C.user.avatar ? avatar(C.user.avatar, cls.icon, 'xs') : ''}${esc(s.profile.name)}</dd></div>
+          <div><dt>Class</dt><dd>${cls.icon} ${esc(cls.name)} <small>${cls.key === 'novice' ? 'Unclassed' : TIER[cls.tier]}</small></dd></div>
+          <div><dt>Title</dt><dd class="${s.profile.title ? 'gold-t' : 'muted'}">${s.profile.title ? esc(s.profile.title) : 'None'}</dd></div>
+        </dl>
         <div class="rankbadge" style="--rc:${rank.color}"><small>Rank</small><b>${rank.id}</b></div>
       </div>
-      <div class="lvl-row">
-        <div class="lvl"><small>LV</small><b>${li.level}</b></div>
-        <div class="lvl-bar">
-          ${bar(li.max ? 100 : (li.into / li.need) * 100, 'xp')}
-          <div class="lvl-meta"><span>${li.max ? 'MAX LEVEL' : `${fmt(li.into)} / ${fmt(li.need)} XP`}</span><span>Power <b>${fmt(d.power)}</b></span></div>
-        </div>
+      <div class="st-gauges">
+        <div class="gauge"><span class="g-l">EXP</span>${bar(xpPct, 'xp')}<span class="g-v">${li.max ? 'MAX' : `${fmt(li.into)}<small>/${fmt(li.need)}</small>`}</span></div>
+        <div class="gauge-row"><span>⚡ Power <b>${fmt(d.power)}</b></span><span>🔥 Streak <b>${E.streak()}</b></span><span>${coinI}<b>${fmt(s.coins)}</b></span></div>
       </div>
       ${buffs(d)}
     </section>`;
@@ -331,6 +338,7 @@
   VIEWS.log = function () {
     let h = seg([{ id: 'train', name: '🏃 Train' }, { id: 'eat', name: '🍔 Eat' }, { id: 'recover', name: '😴 Recover' }], UI.logTab, 'logTab', 'big');
     if (UI.logTab === 'train') {
+      h += healthStrip();
       const cats = [{ id: 'all', name: 'All' }].concat(A.CATEGORIES.map(c => ({ id: c.id, name: `${c.icon} ${c.name}` })));
       const acts = A.ACTIVITIES.filter(a => UI.cat === 'all' || a.cat === UI.cat || a.kind === 'custom');
       h += `<div class="chips">${cats.map(c => `<button class="chip-btn ${UI.cat === c.id ? 'on' : ''}" data-a="cat" data-id="${c.id}">${c.name}</button>`).join('')}</div>`;
@@ -374,7 +382,7 @@
     let detail = '', val = '';
     if (e.t === 'act') {
       detail = e.steps ? `${fmt(e.steps)} steps` : `${fmt(e.min)} min · ${(A.INTENSITY_BY_ID[e.inten] || {}).name || ''}`;
-      detail += ` · ${fmt(e.kcal)} kcal${e.dmg ? ` · ⚔ ${fmt(e.dmg)}${e.crit ? ' CRIT' : ''}` : ''}${e.elixir ? ' · 🧪' : ''}`;
+      detail += ` · ${fmt(e.kcal)} kcal${e.dmg ? ` · ⚔ ${fmt(e.dmg)}${e.crit ? ' CRIT' : ''}` : ''}${e.elixir ? ' · 🧪' : ''}${e.src ? ' · <span class="src-gh">Google Health</span>' : ''}`;
       val = `<span class="good-t">+${fmt(e.coins)}</span><small>+${fmt(e.xp)} XP</small>`;
     } else if (e.t === 'junk') {
       detail = `${(A.PORTION_BY_ID[e.portion] || {}).name || ''} · ${fmt(e.kcal)} kcal${e.heal ? ` · boss +${e.heal} HP` : ''}${e.cheat ? ' · 📜' : ''}`;
@@ -390,7 +398,7 @@
       <span class="e-ic">${e.t === 'sys' ? '◈' : esc(e.icon)}</span>
       <div class="e-b"><b>${esc(e.t === 'sys' ? e.text : e.name)}</b><small>${timeOf(e.ts)}${detail ? ' · ' + detail : ''}</small></div>
       <div class="e-v">${val}</div>
-      ${E.canDelete(e) ? `<button class="x" data-a="del" data-id="${e.id}" aria-label="Delete entry">✕</button>` : ''}
+      ${E.canDelete(e) && e.src !== 'gh-steps' ? `<button class="x" data-a="del" data-id="${e.id}" aria-label="Delete entry">✕</button>` : ''}
     </li>`;
   }
 
@@ -562,6 +570,7 @@
         ? (C.status === 'signedIn' ? `<p>${GH} Linked as <b>@${esc(C.user.login)}</b>. Progress syncs automatically.</p><button class="btn ghost" data-a="tab" data-id="friends">Open Friends</button>`
           : `<p>Not linked. Sign in to back up your progress and add friends.</p><button class="btn gh" data-a="ghSignIn">${GH} Continue with GitHub</button>`)
         : '<p class="muted">Cloud features are off for this copy (no Supabase config). All data lives on this device.</p>');
+      h += healthPanel();
       h += remindersPanel();
       h += panel('Your data', `<p class="muted small">${E.storageOk ? 'Saved on this device.' : '⚠ This browser is blocking storage. Progress will be lost when you close the tab. Export often.'} ${s.log.length} log entries.</p>
         <div class="row-btns wrap"><button class="btn ghost" data-a="export">Export backup</button><button class="btn ghost" data-a="import">Import backup</button><button class="btn danger" data-a="reset">Reset everything</button></div>`);
@@ -737,6 +746,27 @@
   }
   let resizeT = 0;
   window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(drawLineCharts, 150); });
+
+  /* ----- Google Health import ----- */
+  const GH_I = '<span class="gh-health" aria-hidden="true">♥</span>';
+  function healthStrip() {
+    const G = A.health, H = S().health;
+    if (!G.configured) return '';
+    if (!H.linked) return `<div class="sync-strip"><div>${GH_I}<b>Google Health</b><small>Import steps and workouts from your phone, Fitbit or Pixel Watch automatically.</small></div>
+      <button class="btn sm primary" data-a="ghConnect">Connect</button></div>`;
+    return `<div class="sync-strip"><div>${GH_I}<b>Google Health</b><small>${G.busy ? 'Syncing…' : H.lastSync ? `Synced ${ago(H.lastSync)}` : 'Not synced yet'}${G.error ? ` · <span class="bad-t">${esc(G.error)}</span>` : ''}</small></div>
+      <button class="btn sm ghost" data-a="ghSync" ${G.busy ? 'disabled' : ''}>⟳ Sync</button></div>`;
+  }
+  function healthPanel() {
+    const G = A.health, H = S().health;
+    if (!G.configured) return panel('Google Health', '<p class="muted small">Automatic step and workout import is off for this copy. The owner can turn it on with a Google Cloud client ID (SETUP.md Part 4).</p>');
+    const body = H.linked
+      ? `<p class="small">${GH_I} Connected. ${H.lastSync ? `Last sync ${ago(H.lastSync)}.` : ''} ARISE syncs when you open it while Google’s sign-in is fresh (about an hour); after that, tap Sync and Google signs you straight back in.</p>
+         <div class="row-btns wrap"><button class="btn ghost" data-a="ghSync" ${G.busy ? 'disabled' : ''}>⟳ Sync now</button><button class="btn ghost" data-a="ghDisconnect">Disconnect</button></div>`
+      : `<p class="small">Import today’s and yesterday’s steps and workouts from Google Health: your phone’s steps (through the Google Health app and Health Connect), Fitbit and Pixel Watch.</p>
+         <div class="row-btns wrap"><button class="btn primary" data-a="ghConnect">Connect Google Health</button></div>`;
+    return panel('Google Health', body + '<p class="muted small">Read-only access to activity data. Steps count as walking outside your workouts; each workout is imported once with its intensity taken from your average heart rate. Don’t also log the same steps by hand.</p>');
+  }
 
   /* ----- reminders settings ----- */
   const hourLabel = h => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
@@ -981,7 +1011,9 @@
       <p>XP to the next level = 60 × level<sup>1.25</sup>. Max level 100.</p>
       <h3>8 · Body metrics and goals</h3>
       <p>Log weight, waist and resting heart rate from Log → Recover or Journal → Body. One check-in a week pays ${A.BODY_WEEKLY_REWARD} coins. Set a goal for any metric: reaching it pays ${A.METRICS.weight.goalReward} coins (weight) or ${A.METRICS.waist.goalReward} (waist, resting HR). Milestones on the way (2, 5 and 10 kg moved, half-way, a smaller waist, a calmer heart) grant titles. Body data never appears on friends’ screens.</p>
-      <h3>9 · Reminders</h3>
+      <h3>9 · Google Health</h3>
+      <p>If this copy has it set up, connect Google Health (Log → Train) to import today’s and yesterday’s steps and workouts from your phone, Fitbit or Pixel Watch. Workouts get their intensity from your average heart rate; steps outside workouts count as walking. Entries are marked “Google Health”.</p>
+      <h3>10 · Reminders</h3>
       <p>Turn them on in Journal → Settings: a streak warning if you haven’t trained by your chosen hour, a Daily Quest nudge, and an alert when a friend passes you on the weekly leaderboard. Without a push server they work while ARISE is open; with one (SETUP.md Part 3) they arrive even when it is closed.</p></div>`,
     });
   }
@@ -1125,6 +1157,9 @@
   H.openGoal = el => { const m = el.dataset.id, g = S().goals[m]; UI.sheet = { type: 'goal', m, target: g && !g.done ? g.target : '' }; renderSheet(); };
   H.clearGoal = el => { if (confirm('Remove this goal?')) { E.clearGoal(el.dataset.id); closeSheet(); toast('Goal removed'); } };
   H.delBody = el => { if (confirm('Delete this check-in? Rewards already paid are kept.')) E.deleteBody(el.dataset.id); };
+  H.ghConnect = () => A.health.connect(false);
+  H.ghSync = () => A.health.sync({ interactive: true });
+  H.ghDisconnect = async () => { if (confirm('Disconnect Google Health? Entries already imported stay.')) { await A.health.disconnect(); toast('Google Health disconnected'); } };
   H.remOn = async el => {
     el.disabled = true;
     const r = await A.reminders.enable();
@@ -1301,9 +1336,20 @@
   const Rm = A.reminders;
   Rm.onInApp = m => { if (m.tag === 'arise-friend') toast(m.title, 'gold'); else sysWin({ title: m.title, body: m.body, big: '🔔' }); };
   Rm.onChange = () => { if (UI.tab === 'journal' && UI.jTab === 'settings') scheduleRender(); };
+  const Gh = A.health;
+  Gh.onChange = () => { if ((UI.tab === 'log' && UI.logTab === 'train') || (UI.tab === 'journal' && UI.jTab === 'settings')) scheduleRender(); };
+  Gh.onResult = (r, opts) => {
+    if (r.error) { toast(r.error, 'bad'); return; }
+    const parts = [];
+    if (r.steps > 0) parts.push(`${fmt(r.steps)} steps`);
+    if (r.workouts) parts.push(`${r.workouts} workout${r.workouts === 1 ? '' : 's'}`);
+    if (parts.length) { toast(`♥ Google Health: +${parts.join(', +')} · +${fmt(r.coins)} coins`, 'good'); Sfx.play('log'); }
+    else if (opts.interactive) toast(opts.first ? 'Google Health connected. Nothing new to import yet.' : 'Google Health: already up to date', 'good');
+  };
   E.boot();
   render();
   if (!E.storageOk) toast('Storage is blocked in this browser: export backups often', 'bad');
+  Gh.boot();
   C.init();
   Rm.sync();
 })(window.ARISE);

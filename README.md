@@ -5,6 +5,7 @@ A leveling-system RPG for real life. Every workout, sport or walk earns **coins 
 - **100% offline on your device.** It's an installable PWA: no build step, no server, no tracking. Your save lives in the browser's local storage.
 - **Optional GitHub login** for cloud backup, multi-device sync and **friends with leaderboards** (free Supabase backend, see [SETUP.md](SETUP.md)).
 - **Hosted from git.** Push to GitHub and turn on GitHub Pages. That's the whole deployment.
+- **Holographic "System window" interface** with an animated background that follows your aura colour.
 
 ## Features
 
@@ -22,6 +23,7 @@ A leveling-system RPG for real life. Every workout, sport or walk earns **coins 
 | **Shop** | 16 weapons and 15 artifacts across Common → Mythic, gated by rank, with real perks. Consumables: Elixir (2× XP), Streak Freeze, Cheat Meal Scroll, Rift Bomb, Tome of Rebirth. 6 auras re-theme the UI. |
 | **Streaks & penalties** | 20+ active minutes keeps your streak (+1% coins per day, up to +30%). Hardcore mode charges coins for idle days. Streak Freeze and the Hourglass artifact protect a streak. |
 | **Body metrics & goals** | Log weight, waist and resting heart rate. Trend charts (30 d / 90 d / all, with a goal line and table view), a goal per metric with a progress bar, a weekly check-in reward, and 12 milestones that grant titles (first 2/5/10 kg moved, half-way, waist −3/−8 cm, resting HR −3/−8 bpm, under 60 bpm, goal reached…). Never shared with friends. |
+| **Google Health import** | Optional: connect Google Health to pull in today's and yesterday's steps and workouts (phone steps through Health Connect, Fitbit, Pixel Watch) automatically. Intensity comes from heart rate, and nothing is double-counted. Runs in the browser with a read-only token. |
 | **Reminders** | Streak warning ("Your 6-day streak ends in 2 hours") at a time you pick, a Daily Quest nudge, and "a friend passed you" on the weekly leaderboard. They work while the app is open, and with the optional push server (Supabase Edge Function + cron) even when it's closed. |
 | **Achievements & titles** | 41 achievements. Many unlock titles shown under your name. |
 | **Journal** | 5-week activity heat calendar, records, body trends, full history, undo for today's entries, JSON export and import. |
@@ -76,6 +78,8 @@ js/data.js            Activities (MET), foods, items, classes, ranks, bosses, ac
 js/engine.js          Game rules: formulas, quests, streaks, rifts, shop, day settlement
 js/cloud.js           Optional GitHub login, cloud sync, friends (Supabase)
 js/reminders.js       Reminders: local timers + optional Web Push subscription
+js/health.js          Optional Google Health import (steps and workouts)
+js/fx.js              Animated background (light motes, light shafts, HUD ring)
 js/config.js          Cloud settings (leave empty for offline-only)
 js/ui.js              Screens, sheets, charts, system windows, sound
 sw.js                 Service worker: offline cache, push notifications
@@ -94,7 +98,7 @@ When you change any file, bump `VERSION` in `sw.js` so installed apps pick up th
 
 These aren't built yet. Rough order of impact:
 
-1. **Automatic activity import:** Google Fit / Health Connect (Android) or Apple Health via a small companion app or Shortcut, plus Strava's API. No more manual logging for runs and steps.
+1. **More activity sources:** Apple Health (via a Shortcut or companion app) and Strava, alongside the Google Health import.
 2. **Guild raids:** friends team up against a shared weekly boss with combined HP, plus weekly head-to-head duels ("most minutes this week wins 200 coins").
 3. **Kudos & reactions:** cheer a friend's workout. A daily kudos limit could grant small XP.
 4. **Photo food logging:** snap a meal and let an AI vision model estimate kcal and unhealthiness instead of picking from a list.

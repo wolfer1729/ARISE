@@ -65,6 +65,7 @@
       body: [],        // [{ day, ts, weight?, waist?, rhr? }] one entry per day
       goals: {},       // { weight|waist|rhr: { target, start, startDay, done, doneDay } }
       bodyWeeks: {},   // weekKey -> true once the weekly check-in reward is paid
+      health: { linked: false, lastSync: 0, done: {} }, // Google Health import: done = imported workout id -> day
     };
   }
   function fill(target, def) {
@@ -261,7 +262,7 @@
       min = U.clamp(Math.round(+p.minutes || 0), 1, 300);
       imult = (A.INTENSITY_BY_ID[inten] || A.INTENSITY_BY_ID.moderate).mult;
     }
-    const today = U.dayKey();
+    const today = p.day || U.dayKey(); // imports can land on yesterday
     const raw = (def.met * min * imult) / 10;
     const ep = diminish(E.day(today).raw, raw);
     const d = E.derived(), b = d.b, cls = E.classInfo();
@@ -269,7 +270,7 @@
     const streakB = E.streakBonus();
     const coinMult = 1 + b.coin + (b.coinCat[def.cat] || 0) + d.endCoin + classBonus + streakB;
     const rested = E.isRested(today) ? 0.10 : 0;
-    const elixir = S.effects.elixir > 0;
+    const elixir = S.effects.elixir > 0 && !p.noElixir;
     const debt = S.coins < 0;
     const xpMult = (1 + b.xp + (b.xpCat[def.cat] || 0) + d.mndXP + rested) * (debt ? 0.8 : 1) * (elixir ? 2 : 1);
     const riftOpen = S.rift && !S.rift.cleared;
@@ -377,13 +378,13 @@
     E.ensureRift();
     const c = E.calcActivity(p);
     if (!c || (c.def.kind === 'steps' && c.steps < 100)) return null;
-    const today = U.dayKey();
-    let dmg = c.dmg, crit = false;
+    const today = p.day || U.dayKey(), ts = p.ts || Date.now();
+    let dmg = S.rift && U.weekKey(today) === S.rift.week ? c.dmg : 0, crit = false; // no damage to this week's Rift from last week's workout
     if (dmg > 0 && Math.random() < c.crit) { dmg *= 2; crit = true; }
     if (c.elixir) S.effects.elixir--;
     for (const s in c.gains) S.statXP[s] += c.gains[s];
     const e = {
-      id: U.uid(), t: 'act', ts: Date.now(), day: today, actId: c.def.id, name: c.def.name, icon: c.def.icon, cat: c.def.cat,
+      id: U.uid(), t: 'act', ts, day: today, src: p.src || undefined, extId: p.extId || undefined, actId: c.def.id, name: c.def.name, icon: c.def.icon, cat: c.def.cat,
       min: +c.min.toFixed(1), steps: c.steps || undefined, inten: c.inten, raw: +c.raw.toFixed(2), ep: +c.ep.toFixed(2),
       xp: c.xp, coins: c.coins, kcal: c.kcal, gains: c.gains, dmg, crit, riftWeek: S.rift && S.rift.week, elixir: c.elixir,
     };
@@ -393,7 +394,7 @@
     const st = S.stats;
     st.totalMinutes += e.min; st.activities++; st.maxHit = Math.max(st.maxHit, dmg); st.longest = Math.max(st.longest, e.min);
     st.cats[e.cat] = true;
-    const h = new Date().getHours();
+    const h = new Date(ts).getHours();
     if (h < 7 && h >= 3) st.early = true;
     if (h >= 22) st.night = true;
     gainXP(e.xp);
@@ -443,9 +444,15 @@
 
   E.canDelete = e => e && (e.t === 'act' || e.t === 'junk' || e.t === 'food') && e.day === U.dayKey();
   E.deleteEntry = function (id) {
-    const i = S.log.findIndex(x => x.id === id);
-    const e = S.log[i];
-    if (!E.canDelete(e)) return false;
+    const e = S.log.find(x => x.id === id);
+    if (!E.canDelete(e) || e.src === 'gh-steps') return false; // synced step totals are managed by the import
+    removeEntry(e);
+    postAction();
+    return true;
+  };
+  function removeEntry(e) {
+    const i = S.log.indexOf(e);
+    if (i < 0) return;
     const riftLive = S.rift && !S.rift.cleared && e.riftWeek === S.rift.week;
     if (e.t === 'act') {
       S.coins -= e.coins; S.xp = Math.max(0, S.xp - e.xp);
@@ -461,8 +468,37 @@
     }
     S.log.splice(i, 1);
     reindex();
+  }
+
+  /* ---------- imports (Google Health) ---------- */
+  const importDays = () => [U.addDays(U.dayKey(), -1), U.dayKey()];
+  // A workout from the user's health account. Each one is imported once, even if later deleted here.
+  E.importActivity = function (p) {
+    const H = S.health;
+    if (!p.extId || H.done[p.extId] || !importDays().includes(p.day)) return null;
+    H.done[p.extId] = p.day;
+    const e = E.logActivity(Object.assign({}, p, { src: 'gh' }));
+    if (!e) postAction();
+    return e;
+  };
+  // Daily step total outside workouts. One managed entry per day that only ever grows.
+  E.syncSteps = function (day, steps) {
+    if (!importDays().includes(day)) return null;
+    steps = U.clamp(Math.round(+steps || 0), 0, 60000);
+    const old = S.log.find(e => e.src === 'gh-steps' && e.day === day);
+    if (steps < 100 || (old && steps < old.steps + 50)) return null;
+    const oldSteps = old ? old.steps : 0;
+    const ts = old ? old.ts : Date.now();
+    if (old) removeEntry(old);
+    const e = E.logActivity({ actId: 'steps', steps, day, ts, src: 'gh-steps', noElixir: true });
+    if (e) e.name = 'Steps (Google Health)';
+    return e ? { entry: e, added: steps - oldSteps } : null;
+  };
+  E.setHealth = function (patch) {
+    Object.assign(S.health, patch);
+    const cut = U.addDays(U.dayKey(), -14);
+    for (const k in S.health.done) if (S.health.done[k] < cut) delete S.health.done[k];
     postAction();
-    return true;
   };
 
   /* ---------- daily quests ---------- */
