@@ -6,6 +6,6 @@ window.ARISE_CONFIG = {
   supabaseUrl: '',      // e.g. 'https://abcdefghijkl.supabase.co'
   supabaseAnonKey: '',  // Supabase → Project Settings → API Keys → anon / publishable key
   vapidPublicKey: '',   // optional: Web Push public key for reminders when the app is closed (SETUP.md Part 3). Public by design.
-  googleClientId: '',
-  ownerEmail: '',       // optional: where "Ask the owner" requests go by email. This file is public, so anyone can read it. Empty: the phone's share menu opens instead (WhatsApp, Gmail, …).   // optional: Google OAuth "Web application" client ID for the Google Health import (SETUP.md Part 4). Public by design.
+  googleClientId: '',   // optional: Google OAuth "Web application" client ID for the Google Health import (SETUP.md Part 4). Public by design.
+  ownerEmail: '',       // optional: where "Ask the owner" requests go by email. This file is public, so anyone can read it. Empty: the phone's share menu opens instead (WhatsApp, Gmail, …).
 };
