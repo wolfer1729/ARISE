@@ -346,16 +346,14 @@
       h += `<div class="tiles-grid">${acts.map(a => `<button class="act-tile" data-a="openAct" data-id="${a.id}">
         <span class="t-ic">${a.icon}</span><span class="t-n">${a.name}</span><small>${a.kind === 'steps' ? 'Pedometer' : a.kind === 'custom' ? 'Your own' : `MET ${a.met.toFixed(1)}`}</small></button>`).join('')}</div>`;
     } else if (UI.logTab === 'eat') {
-      const used = E.day(U.dayKey()).healthyCoins;
-      h += panel('Junk food · costs coins', `<p class="muted small">Penalty = kcal ÷ 12 × (0.5 + unhealthiness ÷ 10) × portion. Each extra junk item today costs +20% more. Junk also heals the Rift boss and drains VIT.</p>
+      h += mealsPanel();
+      h += panel('Ate junk? Log it', `<p class="muted small">Pick what you ate and which meal it replaced. Penalty = kcal ÷ 12 × (0.5 + unhealthiness ÷ 10) × portion. Each extra junk item today costs +20% more. Junk also heals the Rift boss and drains VIT.</p>
         <div class="tiles-grid">${A.JUNK.map(f => {
           const c = E.calcJunk({ foodId: f.id, portion: 'regular' });
           return `<button class="act-tile junk" data-a="openJunk" data-id="${f.id}"><span class="t-ic">${f.icon}</span><span class="t-n">${f.name}</span>
             <small class="bad-t">−${c.penalty} ${uMeter(f.u)}</small></button>`;
         }).join('')}
         <button class="act-tile junk" data-a="openJunk" data-id="custom"><span class="t-ic">🍽️</span><span class="t-n">Other junk</span><small>Set kcal & score</small></button></div>`);
-      h += panel('Healthy fuel · small bonus', `<p class="muted small">Healthy choices give a little coin (max ${A.HEALTHY_DAILY_CAP}/day, ${used} used today) and grow VIT.</p>
-        <div class="tiles-grid">${A.HEALTHY.map(f => `<button class="act-tile healthy" data-a="healthy" data-id="${f.id}"><span class="t-ic">${f.icon}</span><span class="t-n">${f.name}</span><small class="good-t">+${f.coins} · +${f.vit} VIT</small></button>`).join('')}</div>`);
     } else {
       const r = E.rec(U.dayKey());
       const w = r.water || 0;
@@ -371,6 +369,24 @@
     h += todayLog();
     return h;
   };
+  // Today's three meals: healthy by default, junk logged for a meal replaces it.
+  function mealsPanel() {
+    const t = U.dayKey(), m = A.MEAL_REWARD;
+    const junkFor = id => S().log.filter(e => e.t === 'junk' && e.day === t && e.meal === id);
+    const meals = E.meals(t);
+    const healthy = meals.filter(x => x.healthy).length;
+    const cards = meals.map(x => {
+      const j = junkFor(x.id);
+      const state = !x.healthy ? `<small class="bad-t">${j.map(e => esc(e.icon)).join('')} Junk</small>`
+        : x.past ? '<small class="good-t">✓ Healthy</small>' : '<small class="muted">Healthy · default</small>';
+      return `<div class="meal ${x.healthy ? 'ok' : 'junk'}${x.now ? ' now' : ''}"><span class="t-ic">${x.healthy ? x.icon : esc(j[j.length - 1].icon)}</span>
+        <span class="t-n">${x.name}</span>${state}${x.now ? '<i class="m-now">Now</i>' : ''}</div>`;
+    }).join('');
+    const snacks = S().log.filter(e => e.t === 'junk' && e.day === t && !(e.meal in A.MEAL_BY_ID)).length;
+    return panel('Today’s meals', `<div class="meals">${cards}</div>
+      <p class="muted small">Every meal counts as healthy unless you log junk for it. Each healthy meal pays ${coinI}${m.coins} · +${m.xp} XP · +${m.vit} VIT when the day closes at midnight${healthy ? ` (${coinI}${healthy * m.coins} if today stays like this)` : ''}.${snacks ? ` Junk snacks today: ${snacks}.` : ''}</p>`,
+      { right: `${healthy}/${meals.length} healthy` });
+  }
   const uMeter = u => `<span class="umeter" aria-label="Unhealthiness ${u} of 10">${'▮'.repeat(Math.ceil(u / 2))}<span>${'▮'.repeat(5 - Math.ceil(u / 2))}</span></span>`;
 
   function todayLog() {
@@ -386,7 +402,7 @@
       detail += ` · ${fmt(e.kcal)} kcal${e.dmg ? ` · ⚔ ${fmt(e.dmg)}${e.crit ? ' CRIT' : ''}` : ''}${e.elixir ? ' · 🧪' : ''}${e.src ? ' · <span class="src-gh">Google Health</span>' : ''}`;
       val = `<span class="good-t">+${fmt(e.coins)}</span><small>+${fmt(e.xp)} XP</small>`;
     } else if (e.t === 'junk') {
-      detail = `${(A.PORTION_BY_ID[e.portion] || {}).name || ''} · ${fmt(e.kcal)} kcal${e.heal ? ` · boss +${e.heal} HP` : ''}${e.cheat ? ' · 📜' : ''}`;
+      detail = `${e.meal ? `${(A.MEAL_BY_ID[e.meal] || { name: 'Snack' }).name} · ` : ''}${(A.PORTION_BY_ID[e.portion] || {}).name || ''} · ${fmt(e.kcal)} kcal${e.heal ? ` · boss +${e.heal} HP` : ''}${e.cheat ? ' · 📜' : ''}`;
       val = `<span class="bad-t">−${fmt(e.penalty)}</span>`;
     } else if (e.t === 'food') {
       detail = `+${e.vit} VIT`;
@@ -881,7 +897,8 @@
         <label class="field">Unhealthiness: <b id="uv">${sh.u}</b>/10 <small class="muted">(1 = mild treat, 10 = pure sugar or deep-fried)</small>
         <input type="range" min="1" max="10" step="1" data-in="u" value="${sh.u}"></label>`;
     }
-    h += `<div class="field">Portion${seg(A.PORTIONS.map(p => ({ id: p.id, name: `${p.name} ×${p.mult}` })), sh.portion, 'setPortion')}</div>
+    h += `<div class="field">Which meal did it replace?${seg(A.MEALS.map(m => ({ id: m.id, name: m.name })).concat({ id: 'snack', name: 'Snack' }), sh.meal, 'setMeal')}</div>
+      <div class="field">Portion${seg(A.PORTIONS.map(p => ({ id: p.id, name: `${p.name} ×${p.mult}` })), sh.portion, 'setPortion')}</div>
       <div id="preview" class="preview">${PREVIEWS.junk()}</div>
       <div class="row-btns"><button class="btn ghost" data-a="closeSheet">I resisted 💪</button><button class="btn danger" data-a="confirmJunk">Log it</button></div>`;
     return h;
@@ -899,8 +916,18 @@
       ${c.resist ? `<p class="muted small">Your VIT and gear absorb ${U.pct(c.resist)} of the penalty.</p>` : ''}
       ${c.cheat ? '<p class="good-t small">📜 Cheat Meal Scroll active: penalty halved.</p>' : ''}
       <p class="muted small">To earn it back: ≈ ${Math.max(1, Math.round(c.penalty / 0.9))} min of running or ${Math.max(1, Math.round(c.penalty / 0.35))} min of brisk walking.</p>
+      ${mealNote(sh.meal)}
       ${!E.quests().vow.broken ? '<p class="bad-t small">This breaks today’s Vow of Discipline.</p>' : ''}`;
   };
+
+  function mealNote(id) {
+    const m = A.MEAL_BY_ID[id];
+    if (!m) return '<p class="muted small">Snack: your three meals stay healthy.</p>';
+    const now = E.meals().find(x => x.id === id);
+    return now.healthy
+      ? `<p class="bad-t small">Replaces today’s healthy ${m.name.toLowerCase()} (loses its ${coinI}${A.MEAL_REWARD.coins} meal bonus).</p>`
+      : `<p class="muted small">Your ${m.name.toLowerCase()} is already junk; this adds to it.</p>`;
+  }
 
   SHEETS.body = function () {
     const sh = UI.sheet;
@@ -1080,12 +1107,12 @@
       <p><b>Coins = EP × (1 + bonuses)</b> · <b>XP = EP × 6 × (1 + bonuses)</b>. Bonuses come from your streak (+1%/day, max +30%), class, END stat, gear and the Well Rested buff.</p>
       <table><thead><tr><th>Example</th><th>Session</th><th>EP</th><th>Coins</th><th>XP</th></tr></thead><tbody>${actEx}</tbody></table>
       <p class="muted">Overtraining protection: the first 80 EP each day count fully, the next 80 at 50%, beyond that 20%.</p>
-      <h3>2 · Junk food → coin penalty</h3>
+      <h3>2 · Meals & junk food</h3>
+      <p><b>Meals are healthy by default.</b> Each day has breakfast, lunch and dinner, and each one counts as a healthy meal unless you log junk for it. When you log junk, pick the meal it replaced (or Snack, which replaces none). At midnight every healthy meal pays +${A.MEAL_REWARD.coins} coins, +${A.MEAL_REWARD.xp} XP and +${A.MEAL_REWARD.vit} VIT, on days you opened the app. So you only ever log the junk, and each junk item also costs coins:</p>
       <p><b>Penalty = kcal ÷ 12 × (0.5 + unhealthiness ÷ 10) × portion.</b> Roughly: you pay back what it takes to burn it off, scaled up by how unhealthy it is. Every extra junk item on the same day costs +20% more (binge penalty, up to +100%). Junk also heals the Rift boss (1.5× the penalty), drains VIT and breaks the daily Vow. You can go into debt (−20% XP until you recover).</p>
       <table><thead><tr><th>Food</th><th>kcal</th><th>Unhealthy</th><th>Coins</th></tr></thead><tbody>${ex}</tbody></table>
-      <p>Healthy food gives a small bonus (+1 to +5 coins, max ${A.HEALTHY_DAILY_CAP}/day) and Vitality.</p>
       <h3>3 · Stats</h3>
-      <p>Stats grow from what you actually do: STR (weights), AGI (sports), END (cardio), VIT (healthy eating, water, sleep), MND (yoga, meditation). Each level-up also gives 3 free points. Effects: STR → Rift damage, AGI → crit chance, END → bonus coins, VIT → junk-penalty resistance, MND → bonus XP.</p>
+      <p>Stats grow from what you actually do: STR (weights), AGI (sports), END (cardio), VIT (healthy meals, water, sleep), MND (yoga, meditation). Each level-up also gives 3 free points. Effects: STR → Rift damage, AGI → crit chance, END → bonus coins, VIT → junk-penalty resistance, MND → bonus XP.</p>
       <h3>4 · Class</h3>
       <p>The System picks your class from your training mix (STR / AGI / END / MND): one dominant stat → Warrior, Rogue, Ranger or Monk; two close stats → a hybrid (Duelist, Vanguard, Scout…); everything even → Adventurer. Classes evolve at Lv 20 and Lv 50 and give bonus coins for matching training.</p>
       <h3>5 · Streak, quests and penalties</h3>
@@ -1170,14 +1197,14 @@
     Sfx.play('log'); buzz(20);
     toast(`${e.icon} ${e.name}: +${e.coins} coins · +${e.xp} XP${e.dmg ? ` · ⚔ ${e.dmg}${e.crit ? ' CRIT!' : ''}` : ''}`, e.crit ? 'gold' : 'good');
   };
-  H.openJunk = el => { UI.sheet = { type: 'junk', foodId: el.dataset.id, portion: 'regular', customName: '', kcal: 300, u: 6 }; renderSheet(); };
+  H.openJunk = el => { UI.sheet = { type: 'junk', foodId: el.dataset.id, meal: E.mealNow(), portion: 'regular', customName: '', kcal: 300, u: 6 }; renderSheet(); };
+  H.setMeal = el => { UI.sheet.meal = el.dataset.id; renderSheet(); };
   H.confirmJunk = () => {
     const sh = UI.sheet;
-    const e = E.logJunk({ foodId: sh.foodId, portion: sh.portion, customName: sh.customName, kcal: sh.kcal, u: sh.u });
+    const e = E.logJunk({ foodId: sh.foodId, meal: sh.meal, portion: sh.portion, customName: sh.customName, kcal: sh.kcal, u: sh.u });
     closeSheet();
-    if (e) { Sfx.play('bad'); buzz([40, 30, 40]); toast(`${e.icon} ${e.name}: −${e.penalty} coins${e.heal ? ` · boss healed ${e.heal}` : ''}`, 'bad'); }
+    if (e) { Sfx.play('bad'); buzz([40, 30, 40]); toast(`${e.icon} ${e.name}${A.MEAL_BY_ID[e.meal] ? ` replaced ${A.MEAL_BY_ID[e.meal].name.toLowerCase()}` : ''}: −${e.penalty} coins${e.heal ? ` · boss healed ${e.heal}` : ''}`, 'bad'); }
   };
-  H.healthy = el => { const e = E.logHealthy(el.dataset.id); if (e) { Sfx.play('log'); toast(`${e.icon} ${e.name}: +${e.coins} coins · +${e.vit} VIT${e.coins === 0 ? ' (daily coin cap reached)' : ''}`, 'good'); } };
   H.water = el => { const r = E.rec(U.dayKey()); E.setWater((r.water || 0) + +el.dataset.id); if (+el.dataset.id > 0) Sfx.play('log'); };
   H.sleep = el => E.setSleep(el.dataset.id === 'clear' ? null : +el.dataset.id);
   H.claim = el => { if (E.claimQuest(el.dataset.id)) { Sfx.play('quest'); buzz(25); } };

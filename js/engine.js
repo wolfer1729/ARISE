@@ -119,7 +119,7 @@
   let idx = {};
   function blankDay() {
     return { min: 0, raw: 0, ep: 0, kcal: 0, xp: 0, coins: 0, junk: 0, junkPenalty: 0, healthy: 0, healthyCoins: 0, steps: 0, hard: 0, acts: 0, entries: 0,
-      cat: { strength: 0, cardio: 0, sports: 0, mind: 0, life: 0 } };
+      meal: { breakfast: 0, lunch: 0, dinner: 0 }, cat: { strength: 0, cardio: 0, sports: 0, mind: 0, life: 0 } };
   }
   function addToIndex(e) {
     const d = idx[e.day] || (idx[e.day] = blankDay());
@@ -131,7 +131,8 @@
       if ((e.inten === 'hard' || e.inten === 'max') && e.min >= 20) d.hard++;
     } else if (e.t === 'junk') {
       d.junk++; d.junkPenalty += e.penalty; d.coins -= e.penalty; d.entries++;
-    } else if (e.t === 'food') {
+      if (e.meal in d.meal) d.meal[e.meal]++; // older entries have no meal and count as snacks
+    } else if (e.t === 'food') { // healthy food logged by older versions
       d.healthy++; d.healthyCoins += e.coins; d.coins += e.coins; d.xp += e.xp || 0; d.entries++;
     } else if (e.t === 'sys') {
       d.coins += e.coins || 0; d.xp += e.xp || 0;
@@ -141,6 +142,19 @@
   E.day = k => idx[k] || blankDay();
   E.rec = k => S.days[k] || (S.days[k] = { water: 0, sleep: null, claimed: {} });
   E.checkedIn = k => E.day(k).entries > 0 || (S.days[k] && (S.days[k].water > 0 || S.days[k].sleep != null));
+
+  /* ---------- meals: three a day, healthy unless junk replaces one ---------- */
+  E.mealNow = function (date = new Date()) {
+    const h = date.getHours();
+    return h < 4 ? 'snack' : h < 11 ? 'breakfast' : h < 16 ? 'lunch' : 'dinner';
+  };
+  E.meals = function (k = U.dayKey()) {
+    const d = E.day(k), today = U.dayKey(), h = new Date().getHours();
+    const now = k === today ? E.mealNow() : null;
+    return A.MEALS.map(m => ({ ...m, junk: d.meal[m.id], healthy: d.meal[m.id] === 0, past: k < today || h >= m.end, now: now === m.id }));
+  };
+  // healthy meals that are over: all of a past day's, today's only once their hour has gone
+  E.healthyMeals = k => E.meals(k).filter(m => m.healthy && m.past).length;
 
   /* ---------- levels ---------- */
   E.xpToNext = L => Math.round(60 * Math.pow(L, 1.25));
@@ -411,26 +425,14 @@
     const today = U.dayKey();
     const firstToday = E.day(today).junk === 0;
     if (c.cheat) S.effects.cheat--;
-    const e = { id: U.uid(), t: 'junk', ts: Date.now(), day: today, foodId: c.def.id, name: c.def.name, icon: c.def.icon,
+    const meal = A.MEAL_BY_ID[p.meal] ? p.meal : 'snack';
+    const e = { id: U.uid(), t: 'junk', ts: Date.now(), day: today, meal, foodId: c.def.id, name: c.def.name, icon: c.def.icon,
       portion: c.portion.id, kcal: c.kcal, u: c.def.u, penalty: c.penalty, heal: c.heal, vitLoss: c.vitLoss, binge: c.binge, cheat: c.cheat, riftWeek: S.rift && S.rift.week };
     S.log.push(e); addToIndex(e);
     S.coins -= c.penalty;
     S.statXP.VIT = Math.max(0, S.statXP.VIT - c.vitLoss);
     if (c.heal && S.rift && !S.rift.cleared) S.rift.hp = Math.min(S.rift.max, S.rift.hp + c.heal);
     if (firstToday) emit({ type: 'toast', tone: 'bad', text: 'Vow of Discipline broken for today' });
-    postAction();
-    return e;
-  };
-
-  E.logHealthy = function (foodId) {
-    const def = A.HEALTHY_BY_ID[foodId];
-    if (!def) return null;
-    const today = U.dayKey();
-    const coins = Math.max(0, Math.min(def.coins, A.HEALTHY_DAILY_CAP - E.day(today).healthyCoins));
-    const e = { id: U.uid(), t: 'food', ts: Date.now(), day: today, foodId, name: def.name, icon: def.icon, coins, vit: def.vit, xp: 5 };
-    S.log.push(e); addToIndex(e);
-    S.coins += coins; S.statXP.VIT += def.vit;
-    gainXP(5);
     postAction();
     return e;
   };
@@ -508,7 +510,7 @@
     { id: 'sport',  name: 'Arena Call',        desc: 'Sports or active play, 30+ min', goal: 30, unit: 'min',  prog: d => d.cat.sports },
     { id: 'mind',   name: 'Still Mind',        desc: 'Mind & Body, 15+ min',        goal: 15,   unit: 'min',   prog: d => d.cat.mind },
     { id: 'steps',  name: 'Wanderer',          desc: 'Walk 7,000 steps',            goal: 7000, unit: 'steps', prog: d => d.steps },
-    { id: 'clean',  name: 'Clean Fuel',        desc: 'Log 2 healthy meals',         goal: 2,    unit: '',      prog: d => d.healthy },
+    { id: 'clean',  name: 'Clean Fuel',        desc: 'Keep 2 meals free of junk',   goal: 2,    unit: 'meals', prog: (d, r, k) => E.healthyMeals(k) },
     { id: 'sleep',  name: 'Recovery Protocol', desc: 'Log 7+ hours of sleep',       goal: 1,    unit: '',      prog: (d, r) => (r.sleep != null && r.sleep >= 7 ? 1 : 0) },
     { id: 'burn',   name: 'Furnace',           desc: 'Burn 350+ kcal',              goal: 350,  unit: 'kcal',  prog: d => d.kcal },
     { id: 'hard',   name: 'Push the Limit',    desc: 'A Hard or Max session of 20+ min', goal: 1, unit: '',    prog: d => d.hard },
@@ -527,7 +529,7 @@
     const list = [
       { id: 'move', name: 'Daily Training', desc: `${r.moveGoal}+ active minutes`, goal: r.moveGoal, unit: 'min', prog: d.min },
       { id: 'water', name: 'Hydration', desc: 'Drink 8 glasses of water', goal: 8, unit: 'glasses', prog: r.water || 0 },
-      { id: pq.id, name: pq.name, desc: pq.desc, goal: pq.goal, unit: pq.unit, prog: pq.prog(d, r) },
+      { id: pq.id, name: pq.name, desc: pq.desc, goal: pq.goal, unit: pq.unit, prog: pq.prog(d, r, k) },
     ];
     list.forEach(q => { q.done = q.prog >= q.goal; q.claimed = !!r.claimed[q.id]; });
     const allClaimed = list.every(q => q.claimed);
@@ -791,6 +793,7 @@
   E.settle = function () {
     if (!S.profile.onboarded) return;
     const today = U.dayKey();
+    E.rec(today).seen = 1; // opened today: the default healthy meals count
     const created = U.dayKey(new Date(S.createdAt));
     let k = S.lastSettled ? U.addDays(S.lastSettled, 1) : created;
     const report = [];
@@ -814,6 +817,15 @@
     const q = E.quests(k);
     for (const it of q.list) if (it.done && !it.claimed) { E.claimQuest(it.id, k, true); lines.push(`Auto-claimed quest: ${it.name}`); }
     if (E.quests(k).clear.ready) { E.claimQuest('clear', k, true); lines.push('Daily Quest bonus claimed'); }
+    // healthy meals: every meal not replaced by junk, on days the app was used
+    if (E.checkedIn(k) || r.seen) {
+      const n = E.healthyMeals(k), m = A.MEAL_REWARD;
+      if (n) {
+        S.statXP.VIT += n * m.vit;
+        sysLog('meals', `Healthy meals: ${n} of ${A.MEALS.length}`, n * m.coins, n * m.xp, k);
+        lines.push(`Healthy meals ${n}/${A.MEALS.length}: +${n * m.coins} coins, +${n * m.vit} VIT`);
+      }
+    }
     // Vow of Discipline
     if (E.checkedIn(k) && d.junk === 0) {
       const rw = E.vowReward();

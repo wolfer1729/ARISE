@@ -12,7 +12,7 @@ window.ARISE = window.ARISE || {};
     STR: { name: 'Strength',  color: '#338ced', from: 'Weights, calisthenics, climbing',       effect: 'Rift damage' },
     AGI: { name: 'Agility',   color: '#e76624', from: 'Sports, martial arts, dance, sprints',   effect: 'Critical-hit chance' },
     END: { name: 'Endurance', color: '#00a888', from: 'Running, cycling, swimming, walking',    effect: 'Bonus coins' },
-    VIT: { name: 'Vitality',  color: '#e24d8b', from: 'Healthy food, water, sleep, no junk',    effect: 'Junk-penalty resistance' },
+    VIT: { name: 'Vitality',  color: '#e24d8b', from: 'Healthy meals, water, sleep, no junk',    effect: 'Junk-penalty resistance' },
     MND: { name: 'Mind',      color: '#d28e05', from: 'Yoga, stretching, meditation, pilates', effect: 'Bonus XP' },
   };
 
@@ -113,17 +113,15 @@ window.ARISE = window.ARISE || {};
   ];
   A.PORTION_BY_ID = Object.fromEntries(A.PORTIONS.map(p => [p.id, p]));
 
-  A.HEALTHY = [
-    { id: 'fruit',    name: 'Fruit',                   icon: '🍎', coins: 3, vit: 3 },
-    { id: 'salad',    name: 'Salad / Vegetables',      icon: '🥗', coins: 4, vit: 4 },
-    { id: 'protein',  name: 'Protein-rich Meal',       icon: '🍳', coins: 4, vit: 3 },
-    { id: 'homemeal', name: 'Home-cooked Balanced Meal', icon: '🍲', coins: 5, vit: 4 },
-    { id: 'curd',     name: 'Yogurt / Curd',           icon: '🥛', coins: 2, vit: 2 },
-    { id: 'nuts',     name: 'Nuts / Seeds',            icon: '🥜', coins: 2, vit: 2 },
-    { id: 'tea',      name: 'Unsweetened Tea / Coffee', icon: '🍵', coins: 1, vit: 1 },
+  // The day's three meals count as healthy by default. Logging junk for a meal replaces it.
+  // end: the hour the meal is over, after which today's meal counts towards the Clean Fuel quest.
+  A.MEALS = [
+    { id: 'breakfast', name: 'Breakfast', icon: '🍳', end: 11 },
+    { id: 'lunch',     name: 'Lunch',     icon: '🍛', end: 16 },
+    { id: 'dinner',    name: 'Dinner',    icon: '🍲', end: 22 },
   ];
-  A.HEALTHY_BY_ID = Object.fromEntries(A.HEALTHY.map(f => [f.id, f]));
-  A.HEALTHY_DAILY_CAP = 20;
+  A.MEAL_BY_ID = Object.fromEntries(A.MEALS.map(m => [m.id, m]));
+  A.MEAL_REWARD = { coins: 4, xp: 5, vit: 2 }; // per healthy meal, paid when the day closes
 
   /* ---------- Ranks ---------- */
   A.RANKS = [

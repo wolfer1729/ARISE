@@ -388,7 +388,14 @@ small .gh-i { width: 12px; height: 12px; vertical-align: -1px; }
 .t-n { font: 600 13px/1.15 var(--head); letter-spacing: .02em; }
 .act-tile small { font-size: 11px; color: var(--text3); }
 .act-tile.junk { border-color: rgba(255, 107, 128, .18); }
-.act-tile.healthy { border-color: rgba(61, 220, 151, .18); }
+.meals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 8px; }
+.meal { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 4px 10px;
+  border-radius: 12px; background: var(--surface); border: 1px solid rgba(61, 220, 151, .22); text-align: center; }
+.meal.junk { border-color: rgba(255, 107, 128, .35); background: color-mix(in srgb, var(--bad) 8%, var(--surface)); }
+.meal.now { box-shadow: 0 0 0 1px color-mix(in srgb, var(--c1) 55%, transparent), 0 0 14px color-mix(in srgb, var(--c1) 25%, transparent); }
+.meal small { font-size: 11px; }
+.m-now { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); padding: 1px 7px; border-radius: 8px; font: 600 9px/1.5 var(--body);
+  font-style: normal; letter-spacing: .08em; text-transform: uppercase; background: var(--c1); color: #061018; }
 .umeter { letter-spacing: -1px; color: var(--bad); font-size: 9px; margin-left: 3px; }
 .umeter span { color: var(--surface3); }
 .water { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; font-size: 26px; }

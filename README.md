@@ -13,7 +13,7 @@ A leveling-system RPG for real life. Every workout, sport or walk earns **coins 
 |---|---|
 | **Activity logging** | 33 activities across Strength, Cardio, Sports & Play, Mind & Body and Outdoor, plus steps and custom activities. Duration slider, 4 intensity levels, and a live preview of coins, XP, Rift damage and kcal before you log. |
 | **Junk-food penalties** | 22 common junk foods (soda, burgers, pizza, samosa, mithai, beer…) plus a custom option. The penalty scales with calories, unhealthiness (1–10), portion size and bingeing. It shows how many minutes of running would earn the coins back. |
-| **Healthy food & recovery** | Healthy meals give small bonuses (capped daily). Water tracking. Logging 7–9.5 h of sleep gives a "Well Rested" +10% XP buff. |
+| **Meals & recovery** | Breakfast, lunch and dinner count as healthy by default; you only log junk, and it replaces the meal you pick. Each healthy meal pays coins, XP and VIT at midnight. Water tracking. Logging 7–9.5 h of sleep gives a "Well Rested" +10% XP buff. |
 | **Stats** | STR, AGI, END, VIT, MND grow from what you do, each with a real effect: Rift damage, crit chance, bonus coins, junk resistance, bonus XP. Plus 3 free points per level. |
 | **Classes (decided by the System)** | 12 class lines picked from your training mix (Warrior, Rogue, Ranger, Monk, Duelist, Vanguard, Spellblade, Scout, Acrobat, Wanderer, Adventurer…). Each evolves at Lv 20 and Lv 50 and gives bonus coins for matching training. |
 | **Levels & ranks** | Levels 1–100. Ranks E → D → C → B → A → S → SS each need a level **and** a Rank Trial (streak, weekly minutes, junk-free days, Rifts cleared). |
@@ -28,7 +28,7 @@ A leveling-system RPG for real life. Every workout, sport or walk earns **coins 
 | **Achievements & titles** | 41 achievements. Many unlock titles shown under your name. |
 | **Journal** | 5-week activity heat calendar, records, body trends, full history, undo for today's entries, JSON export and import. |
 | **Friends (optional)** | Sign in with GitHub, add friends by GitHub username or invite link, and see level/week/streak/power leaderboards and each friend's progress card (rank, class, stats, gear, last 7 days, recent training). Food logs stay private. |
-| **Anti-cheese** | Daily diminishing returns on effort (overtraining protection), a 300 min cap per entry, a daily cap on healthy-food coins, and binge escalation for junk. |
+| **Anti-cheese** | Daily diminishing returns on effort (overtraining protection), a 300 min cap per entry, a fixed three meals a day, and binge escalation for junk. |
 
 ## How earning works (the ratios)
 
