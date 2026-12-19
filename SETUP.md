@@ -115,7 +115,7 @@ supabase functions deploy reminders --no-verify-jwt
 ```
 `--no-verify-jwt` is needed because the scheduler calls the function without a user login. The function checks its own `x-cron-secret` header instead and refuses every other caller. If the CLI asks for a config file, run `supabase init` once. It adds `supabase/config.toml` and keeps the existing files.
 
-### 3.4 Schedule it every 30 minutes
+### 3.4 Schedule it every 15 minutes
 Open [`supabase/reminders.sql`](supabase/reminders.sql), replace `YOUR-PROJECT-REF` and `YOUR-CRON-SECRET`, and run it in the SQL Editor. It turns on `pg_cron` and `pg_net`, stores the secret in Supabase Vault and creates the job. **Don't commit the edited copy.**
 
 ### 3.5 Turn it on

@@ -6,14 +6,21 @@ export const STREAK_MIN = 20;          // minutes that keep a streak alive (js/e
 export const DAILY_QUESTS = 3;         // objectives issued each day
 const FRIEND_ALERTS_PER_DAY = 2;
 const QUIET_BEFORE = 8, QUIET_AFTER = 22; // friend alerts only between 08:00 and 21:59 local time
+export const WATER_GOAL = 8;           // glasses a day (js/data.js WATER_GOAL): water reminders stop there
+const SLACK = 3 * 60e3;                // the job runs every 15 minutes: send if due within 3 minutes
 
-export type Prefs = { streak?: boolean; streakHour?: number; quest?: boolean; questHour?: number; friends?: boolean };
+export type Prefs = {
+  streak?: boolean; streakHour?: number; quest?: boolean; questHour?: number; friends?: boolean;
+  water?: boolean; waterEvery?: number; move?: boolean; moveEvery?: number; fromHour?: number; toHour?: number;
+  waterSince?: number; moveSince?: number; // when each was switched on (ms): the first reminder counts from then
+};
 export type DayMin = { d: string; m: number };
 export type Snapshot = {
   day?: string; today?: number; questsLeft?: number; lastActive?: string | null;
   streak?: number; days?: DayMin[]; at?: number;
+  water?: number; waterAt?: number; movedAt?: number; // glasses today, last glass, last logged movement (ms)
 };
-export type State = { streak?: string; quest?: string; ahead?: string[]; aheadDay?: string; fDay?: string; fCount?: number };
+export type State = { streak?: string; quest?: string; ahead?: string[]; aheadDay?: string; fDay?: string; fCount?: number; waterAt?: number; moveAt?: number };
 export type Friend = { id: string; name: string; snap?: Snapshot | null };
 export type Message = { title: string; body: string; tag: string; url: string };
 export type Input = { now: Date; tz: string; prefs: Prefs; state: State | null; snap: Snapshot | null; friends: Friend[] };
@@ -47,6 +54,11 @@ export function weekMinutes(snap: Snapshot | null | undefined, today: string): n
   if (!snap || !Array.isArray(snap.days)) return 0;
   const from = addDays(today, -6);
   return snap.days.filter(x => x && typeof x.d === 'string' && x.d >= from && x.d <= today).reduce((a, x) => a + num(x.m), 0);
+}
+
+function duration(ms: number): string {
+  const m = Math.max(1, Math.round(ms / 60000));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
 
 function timeLeft(hour: number, minute: number): string {
@@ -117,6 +129,38 @@ export function decide(input: Input): { messages: Message[]; state: State } {
     }
     state.ahead = ahead;
     state.aheadDay = day;
+  }
+
+  // 4 and 5. Repeating reminders inside the player's active hours: drink water (until the daily goal)
+  // and move. Each repeats every N minutes after the last glass / logged movement / reminder.
+  const from = clampHour(prefs.fromHour, 8, 0, 22), to = clampHour(prefs.toHour, 22, from + 1, 24);
+  if (hour >= from && hour < to && seenRecently) {
+    const nowMs = now.getTime();
+    const start = nowMs - ((hour - from) * 60 + minute) * 60e3; // when today's active hours began
+    const every = (v: unknown) => clampHour(v, 60, 15, 240) * 60e3;
+    const due = (last: number, gap: number) => nowMs - Math.max(last, start) >= gap - SLACK;
+    const waterLast = Math.max(fresh ? num(snap.waterAt) : 0, num(state.waterAt), num(prefs.waterSince));
+
+    const glasses = fresh ? num(snap.water) : 0;
+    if (prefs.water === true && glasses < WATER_GOAL && due(waterLast, every(prefs.waterEvery))) {
+      state.waterAt = nowMs;
+      messages.push({
+        title: '💧 Hydration check',
+        body: `${glasses} of ${WATER_GOAL} glasses today. Drink a glass of water and log it.`,
+        tag: 'arise-water', url: './#recover',
+      });
+    }
+    const moved = num(snap.movedAt);
+    if (prefs.move === true && due(Math.max(moved, num(state.moveAt), num(prefs.moveSince)), every(prefs.moveEvery))) {
+      state.moveAt = nowMs;
+      messages.push({
+        title: '🚶 Time to move',
+        body: moved >= start
+          ? `Nothing logged for ${duration(nowMs - moved)}. Stand up and walk or stretch for a few minutes, then log it.`
+          : 'Stand up and walk or stretch for a few minutes. Log it to reset this timer.',
+        tag: 'arise-move', url: './#train',
+      });
+    }
   }
 
   return { messages, state };

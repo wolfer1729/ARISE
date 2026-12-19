@@ -24,7 +24,7 @@ A leveling-system RPG for real life. Every workout, sport or walk earns **coins 
 | **Streaks & penalties** | 20+ active minutes keeps your streak (+1% coins per day, up to +30%). Hardcore mode charges coins for idle days. Streak Freeze and the Hourglass artifact protect a streak. |
 | **Body metrics & goals** | Log weight, waist and resting heart rate. Trend charts (30 d / 90 d / all, with a goal line and table view), a goal per metric with a progress bar, a weekly check-in reward, and 12 milestones that grant titles (first 2/5/10 kg moved, half-way, waist −3/−8 cm, resting HR −3/−8 bpm, under 60 bpm, goal reached…). Never shared with friends. |
 | **Google Health import** | Optional: connect Google Health to pull in today's and yesterday's steps and workouts (phone steps through Health Connect, Fitbit, Pixel Watch) automatically. Intensity comes from heart rate, and nothing is double-counted. Runs in the browser with a read-only token. |
-| **Reminders** | Streak warning ("Your 6-day streak ends in 2 hours") at a time you pick, a Daily Quest nudge, and "a friend passed you" on the weekly leaderboard. They work while the app is open, and with the optional push server (Supabase Edge Function + cron) even when it's closed. |
+| **Reminders** | Streak warning ("Your 6-day streak ends in 2 hours") at a time you pick, a Daily Quest nudge, "a friend passed you" on the weekly leaderboard, and optional repeating water and move reminders (every 30 min to 3 h, within the hours you choose). They work while the app is open, and with the optional push server (Supabase Edge Function + cron) even when it's closed. |
 | **Achievements & titles** | 41 achievements. Many unlock titles shown under your name. |
 | **Journal** | 5-week activity heat calendar, records, body trends, full history, undo for today's entries, JSON export and import. |
 | **Friends (optional)** | Sign in with GitHub, add friends by GitHub username or invite link, and see level/week/streak/power leaderboards and each friend's progress card (rank, class, stats, gear, last 7 days, recent training). Food logs stay private. |
@@ -90,7 +90,7 @@ vendor/supabase.js    Supabase client 2.120.1 (bundled so nothing loads from a C
 fonts/                New Rocker (headings) + Rajdhani + Inter (OFL), bundled for offline use
 supabase/schema.sql   Database tables + row-level security for the cloud features
 supabase/functions/reminders/   Edge Function that sends push reminders (logic.ts holds the rules)
-supabase/reminders.sql          Cron job that runs it every 30 minutes
+supabase/reminders.sql          Cron job that runs it every 15 minutes
 ```
 
 When you change any file, bump `VERSION` in `sw.js` so installed apps pick up the update.

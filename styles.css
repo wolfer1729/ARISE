@@ -674,6 +674,8 @@ input[type="range"] { width: 100%; accent-color: var(--c1); height: 28px; }
 .form.rem label.check small { color: var(--text3); }
 .form.rem select { height: 36px; padding: 0 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line2); color: var(--text); }
 .form.rem :disabled { opacity: .45; }
+.rem-hours { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text); }
+.rem-hours > span:first-child { flex-basis: 100%; }
 
 /* ---------- screen enter ---------- */
 #view.enter > * { animation: holoIn .5s cubic-bezier(.2, .8, .2, 1) both; }

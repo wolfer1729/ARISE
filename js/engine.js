@@ -56,6 +56,7 @@
       log: [],
       days: {},
       lastSettled: null,
+      movedAt: 0, // when movement was last logged: resets the move reminder
       bestStreak: 0,
       shieldWeek: null,
       rift: null,
@@ -404,6 +405,9 @@
     };
     const wasActive = E.todayCounts();
     S.log.push(e); addToIndex(e);
+    // a step sync that grew means you moved just now; anything else ended when it was logged or when the workout finished
+    const moved = p.src === 'gh-steps' ? (today === U.dayKey() ? Date.now() : 0) : Math.min(Date.now(), ts + e.min * 60e3);
+    S.movedAt = Math.max(S.movedAt || 0, moved);
     S.coins += e.coins;
     const st = S.stats;
     st.totalMinutes += e.min; st.activities++; st.maxHit = Math.max(st.maxHit, dmg); st.longest = Math.max(st.longest, e.min);
@@ -437,7 +441,13 @@
     return e;
   };
 
-  E.setWater = function (n) { E.rec(U.dayKey()).water = U.clamp(Math.round(n), 0, 30); postAction(); };
+  E.setWater = function (n) {
+    const r = E.rec(U.dayKey()), w = U.clamp(Math.round(n), 0, 30);
+    if (w > (r.water || 0)) r.waterAt = Date.now(); // the water reminder counts from the last glass
+    r.water = w;
+    postAction();
+  };
+  E.movedAt = () => S.movedAt || 0;
   E.setSleep = function (h) {
     const r = E.rec(U.dayKey());
     r.sleep = h == null ? null : U.clamp(Math.round(h * 2) / 2, 0, 16);
@@ -528,7 +538,7 @@
     const pq = POOL.find(q => q.id === r.pool) || POOL[0];
     const list = [
       { id: 'move', name: 'Daily Training', desc: `${r.moveGoal}+ active minutes`, goal: r.moveGoal, unit: 'min', prog: d.min },
-      { id: 'water', name: 'Hydration', desc: 'Drink 8 glasses of water', goal: 8, unit: 'glasses', prog: r.water || 0 },
+      { id: 'water', name: 'Hydration', desc: `Drink ${A.WATER_GOAL} glasses of water`, goal: A.WATER_GOAL, unit: 'glasses', prog: r.water || 0 },
       { id: pq.id, name: pq.name, desc: pq.desc, goal: pq.goal, unit: pq.unit, prog: pq.prog(d, r, k) },
     ];
     list.forEach(q => { q.done = q.prog >= q.goal; q.claimed = !!r.claimed[q.id]; });
@@ -753,8 +763,14 @@
 
   /* ---------- reminders ---------- */
   E.setReminders = function (patch) {
-    const r = S.profile.reminders;
-    ['enabled', 'streak', 'quest', 'friends'].forEach(k => { if (k in patch) r[k] = !!patch[k]; });
+    const r = S.profile.reminders, was = { enabled: r.enabled, water: r.water, move: r.move };
+    ['enabled', 'streak', 'quest', 'friends', 'water', 'move'].forEach(k => { if (k in patch) r[k] = !!patch[k]; });
+    ['waterEvery', 'moveEvery'].forEach(k => { if (k in patch) r[k] = U.clamp(Math.round(+patch[k]) || 60, 15, 240); });
+    if ('fromHour' in patch) { const h = Math.round(+patch.fromHour); r.fromHour = Number.isFinite(h) ? U.clamp(h, 0, 22) : 8; }
+    if ('toHour' in patch) r.toHour = U.clamp(Math.round(+patch.toHour) || 22, 1, 24);
+    if (r.toHour <= r.fromHour) { if ('fromHour' in patch) r.toHour = Math.min(24, r.fromHour + 1); else r.fromHour = r.toHour - 1; }
+    // a repeating reminder counts from when it was switched on, so turning it on doesn't fire it at once
+    ['water', 'move'].forEach(k => { if (r.enabled && r[k] && !(was.enabled && was[k])) r[k + 'Since'] = Date.now(); });
     if ('streakHour' in patch) r.streakHour = U.clamp(Math.round(+patch.streakHour) || 22, 12, 23);
     if ('questHour' in patch) r.questHour = U.clamp(Math.round(+patch.questHour) || 18, 5, 23);
     postAction();

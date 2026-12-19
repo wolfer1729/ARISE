@@ -165,7 +165,7 @@
   window.addEventListener('online', () => { if (['offline', 'pending', 'error'].includes(C.sync.state)) C.pushNow(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && pushTimer) C.pushNow(); });
 
-  // The public progress card friends can see. No food log, no weight.
+  // The public progress card friends can see. No food log, no weight. Water and movedAt feed the reminders function.
   C.snapshot = function () {
     const S = E.state, d = E.derived(), cls = E.classInfo(), today = U.dayKey();
     const days = [];
@@ -184,13 +184,16 @@
       // For the reminders function: what is still open today, in the player's own calendar.
       day: today, today: Math.round(E.day(today).min), moveGoal: E.moveGoal(),
       questsLeft: E.quests().list.filter(q => !q.done).length, lastActive: E.lastActiveDay(),
+      water: E.rec(today).water || 0, waterAt: E.rec(today).waterAt || 0, movedAt: E.movedAt(),
     };
   };
 
   /* ---------- push subscriptions (reminders) ---------- */
   C.savePush = async function (sub, tz, prefs) {
     if (!sb || C.status !== 'signedIn') return { ok: false, msg: 'Not signed in.' };
-    const p = { streak: !!prefs.streak, streakHour: prefs.streakHour, quest: !!prefs.quest, questHour: prefs.questHour, friends: !!prefs.friends };
+    const p = { streak: !!prefs.streak, streakHour: prefs.streakHour, quest: !!prefs.quest, questHour: prefs.questHour, friends: !!prefs.friends,
+      water: !!prefs.water, waterEvery: prefs.waterEvery, move: !!prefs.move, moveEvery: prefs.moveEvery, fromHour: prefs.fromHour, toHour: prefs.toHour,
+      waterSince: prefs.waterSince || 0, moveSince: prefs.moveSince || 0 };
     const { error } = await sb.rpc('save_push_subscription', { sub, tz_name: tz, prefs_in: p });
     return error ? { ok: false, msg: error.message } : { ok: true };
   };

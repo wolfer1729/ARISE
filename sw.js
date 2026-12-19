@@ -1,5 +1,5 @@
 /* ARISE service worker: offline app shell. Bump VERSION when files change. */
-const VERSION = 'arise-v8';
+const VERSION = 'arise-v9';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/badge-72.png',
@@ -51,13 +51,15 @@ self.addEventListener('push', e => {
   }));
 });
 
-// Tapping a notification focuses an open ARISE window, or opens one.
+// Tapping a notification focuses an open ARISE window, or opens one, on the screen it links to.
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const scope = self.registration.scope;
   const target = new URL((e.notification.data && e.notification.data.url) || './', scope).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     const open = list.find(c => c.url.startsWith(scope));
-    return open ? open.focus() : self.clients.openWindow(target);
+    if (!open) return self.clients.openWindow(target);
+    open.postMessage({ type: 'open', url: target }); // the app switches to the screen the reminder is about
+    return open.focus();
   }));
 });

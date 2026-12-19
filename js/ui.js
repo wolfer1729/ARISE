@@ -790,7 +790,10 @@
   }
 
   /* ----- reminders settings ----- */
-  const hourLabel = h => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+  const hourLabel = h => (h === 24 ? 'midnight' : new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' }));
+  const everyText = m => (m < 60 ? `${m} min` : `${m / 60} h`);
+  const everyOpts = (cur, pre) => A.REMINDER_EVERY.concat(A.REMINDER_EVERY.includes(cur) ? [] : [cur]).sort((a, b) => a - b)
+    .map(m => `<option value="${m}" ${m === cur ? 'selected' : ''}>${pre}${everyText(m)}</option>`).join('');
   function remindersPanel() {
     const R = A.reminders, p = S().profile.reminders, perm = R.permission();
     if (!R.supported) return panel('Reminders', '<p class="muted small">This browser can’t show notifications here. Open ARISE from its https address (your GitHub Pages link). On iPhone or iPad: tap Share → Add to Home Screen, then open ARISE from the home screen (iOS 16.4 or later).</p>');
@@ -808,6 +811,10 @@
         <label class="check"><input type="checkbox" data-rem="streak" ${p.streak ? 'checked' : ''} ${dis}><span>Streak warning if you haven’t trained yet</span><select data-rem="streakHour" ${dis} aria-label="Streak warning time">${opts(12, 23, p.streakHour)}</select></label>
         <label class="check"><input type="checkbox" data-rem="quest" ${p.quest ? 'checked' : ''} ${dis}><span>Daily Quest nudge if objectives are left</span><select data-rem="questHour" ${dis} aria-label="Quest nudge time">${opts(5, 23, p.questHour)}</select></label>
         <label class="check"><input type="checkbox" data-rem="friends" ${p.friends ? 'checked' : ''} ${dis || (C.configured ? '' : 'disabled')}><span>A friend passes you on the weekly leaderboard${C.configured ? '' : ' <small>(needs GitHub link)</small>'}</span></label>
+        <label class="check"><input type="checkbox" data-rem="water" ${p.water ? 'checked' : ''} ${dis}><span>💧 Drink water, until ${A.WATER_GOAL} glasses</span><select data-rem="waterEvery" ${dis} aria-label="Water reminder interval">${everyOpts(p.waterEvery, 'every ')}</select></label>
+        <label class="check"><input type="checkbox" data-rem="move" ${p.move ? 'checked' : ''} ${dis}><span>🚶 Move, when nothing is logged for</span><select data-rem="moveEvery" ${dis} aria-label="Move reminder interval">${everyOpts(p.moveEvery, '')}</select></label>
+        <div class="rem-hours"><span>Water and move reminders only from</span><select data-rem="fromHour" ${dis} aria-label="Start of reminder hours">${opts(4, 14, p.fromHour)}</select><span>to</span><select data-rem="toHour" ${dis} aria-label="End of reminder hours">${opts(15, 24, p.toHour)}</select></div>
+        <p class="muted small">Each one repeats after the time you pick. Logging a glass restarts the water timer. ARISE can’t read your phone’s motion sensor, so the move timer restarts when you log an activity or Google Health syncs new steps.</p>
       </div>
       <div class="row-btns wrap">${p.enabled ? `<button class="btn ghost" data-a="remTest" ${perm === 'granted' ? '' : 'disabled'}>Send a test</button><button class="btn ghost" data-a="remOff">Turn off</button>` : '<button class="btn primary" data-a="remOn">Turn on reminders</button>'}</div>
       ${/iPad|iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone ? '<p class="muted small">On iPhone, notifications only work after Share → Add to Home Screen.</p>' : ''}`);
@@ -985,19 +992,22 @@
 
   /* ================= system windows & toasts ================= */
   const winQueue = [];
-  let winOpen = false;
-  function sysWin(o) { winQueue.push(o); if (!winOpen) nextWin(); }
+  let winOpen = false, winTag = null;
+  function sysWin(o) {
+    if (o.tag && (winTag === o.tag || winQueue.some(w => w.tag === o.tag))) return; // one of each reminder at a time
+    winQueue.push(o); if (!winOpen) nextWin();
+  }
   function nextWin() {
     const o = winQueue.shift();
     const root = $('#win-root');
-    if (!o) { winOpen = false; root.innerHTML = ''; return; }
-    winOpen = true;
+    if (!o) { winOpen = false; winTag = null; root.innerHTML = ''; return; }
+    winOpen = true; winTag = o.tag || null;
     root.innerHTML = `<div class="overlay"><div class="syswin ${o.cls || ''}" role="alertdialog" aria-modal="true" aria-labelledby="sw-t">
       <div class="sys-head">◈ SYSTEM</div>
       ${o.bigHTML || (o.big ? `<div class="sys-big">${esc(o.big)}</div>` : '')}
       <h2 id="sw-t">${esc(o.title)}</h2>
       ${o.html || `<p>${esc(o.body || '')}</p>`}
-      <button class="btn primary block" data-a="winOk">${esc(o.ok || 'OK')}</button></div></div>`;
+      <button class="btn ${o.okCls || 'primary'} block" data-a="winOk">${esc(o.ok || 'OK')}</button></div></div>`;
     setTimeout(() => { const b = $('[data-a="winOk"]', root); if (b) b.focus(); }, 50);
   }
   function toast(text, tone = '') {
@@ -1128,7 +1138,7 @@
       <h3>10 · GitHub and friends</h3>
       <p>Sign in with GitHub (Friends tab) to back up your progress, use several devices and add friends. Step-by-step setup: Journal → Settings → GitHub account → How to connect.</p>
       <h3>11 · Reminders</h3>
-      <p>Turn them on in Journal → Settings: a streak warning if you haven’t trained by your chosen hour, a Daily Quest nudge, and an alert when a friend passes you on the weekly leaderboard. Without a push server they work while ARISE is open; with one (set up by the app owner, see SETUP.md Part 3 in the repository) they arrive even when it is closed.</p></div>`,
+      <p>Turn them on in Journal → Settings: a streak warning if you haven’t trained by your chosen hour, a Daily Quest nudge, an alert when a friend passes you on the weekly leaderboard, and two repeating ones you can switch on and time yourself: drink water (every 30 min to 3 h until ${A.WATER_GOAL} glasses) and move (when nothing has been logged for that long), only between the hours you choose. Without a push server they work while ARISE is open; with one (set up by the app owner, see SETUP.md Part 3 in the repository) they arrive even when it is closed.</p></div>`,
     });
   }
 
@@ -1225,6 +1235,13 @@
   H.title = el => E.updateProfile({ title: el.dataset.id || null });
   H.del = el => { if (confirm('Delete this entry? Its coins, XP and stat gains will be reversed.')) E.deleteEntry(el.dataset.id); };
   H.winOk = () => nextWin();
+  H.drinkWin = () => {
+    const w = (E.rec(U.dayKey()).water || 0) + 1;
+    E.setWater(w); Sfx.play('log');
+    toast(`💧 +1 glass: ${w} / ${A.WATER_GOAL}`, 'good');
+    nextWin();
+  };
+  H.moveWin = () => { nextWin(); openLink('#train'); H.openAct({ dataset: { id: 'walking' } }); };
   H.manual = () => manual();
   H.export = () => {
     const blob = new Blob([E.exportJSON()], { type: 'application/json' });
@@ -1454,7 +1471,13 @@
 
   /* ================= boot ================= */
   const Rm = A.reminders;
-  Rm.onInApp = m => { if (m.tag === 'arise-friend') toast(m.title, 'gold'); else sysWin({ title: m.title, body: m.body, big: '🔔' }); };
+  Rm.onInApp = m => {
+    const plain = t => t.replace(/^\S+\s/, ''); // the window shows the emoji large instead
+    if (m.tag === 'arise-friend') toast(m.title, 'gold');
+    else if (m.tag === 'arise-water') sysWin({ tag: m.tag, big: '💧', title: plain(m.title), html: `<p>${esc(m.body)}</p><button class="btn primary block" data-a="drinkWin">💧 I drank a glass</button>`, ok: 'Later', okCls: 'ghost' });
+    else if (m.tag === 'arise-move') sysWin({ tag: m.tag, big: '🚶', title: plain(m.title), html: `<p>${esc(m.body)}</p><button class="btn primary block" data-a="moveWin">Log a walk</button>`, ok: 'Later', okCls: 'ghost' });
+    else sysWin({ tag: m.tag, title: m.title, body: m.body, big: '🔔' });
+  };
   Rm.onChange = () => { if (UI.tab === 'journal' && UI.jTab === 'settings') scheduleRender(); };
   const Gh = A.health;
   Gh.onChange = () => { if ((UI.tab === 'log' && UI.logTab === 'train') || (UI.tab === 'journal' && UI.jTab === 'settings')) scheduleRender(); };
@@ -1466,8 +1489,18 @@
     if (parts.length) { toast(`♥ Google Health: +${parts.join(', +')} · +${fmt(r.coins)} coins`, 'good'); Sfx.play('log'); }
     else if (opts.interactive) toast(opts.first ? 'Google Health connected. Nothing new to import yet.' : 'Google Health: already up to date', 'good');
   };
+  // Reminder notifications link to the screen they are about.
+  function openLink(hash) {
+    const to = { '#recover': 'recover', '#train': 'train' }[hash];
+    if (!to) return false;
+    UI.tab = 'log'; UI.logTab = to; UI.sheet = null;
+    renderSheet(); render(); window.scrollTo(0, 0);
+    return true;
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.type === 'open') openLink(new URL(ev.data.url).hash); });
   E.boot();
   render();
+  if (openLink(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   if (!E.storageOk) toast('Storage is blocked in this browser: export backups often', 'bad');
   Gh.boot();
   C.init();

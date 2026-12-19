@@ -1,5 +1,5 @@
 // ARISE reminders Edge Function (Supabase, Deno).
-// Called every 30 minutes by pg_cron (supabase/reminders.sql). For every push subscription it reads the
+// Called every 15 minutes by pg_cron (supabase/reminders.sql). For every push subscription it reads the
 // player's progress card and their friends' cards, decides what to send (logic.ts) and sends Web Push.
 // Deploy: supabase functions deploy reminders --no-verify-jwt   (it checks its own x-cron-secret header)
 // Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, CRON_SECRET (see SETUP.md Part 3).

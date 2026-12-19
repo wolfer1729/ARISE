@@ -1,4 +1,4 @@
--- ARISE push reminders: run the "reminders" Edge Function every 30 minutes.
+-- ARISE push reminders: run the "reminders" Edge Function every 15 minutes.
 -- Run this AFTER schema.sql and after deploying the function (SETUP.md Part 3).
 -- Before running, replace the two placeholders:
 --   YOUR-PROJECT-REF   the id in your project URL: https://YOUR-PROJECT-REF.supabase.co
@@ -14,7 +14,7 @@ select vault.create_secret('YOUR-CRON-SECRET', 'arise_cron_secret')
 select vault.update_secret(id, 'YOUR-CRON-SECRET') from vault.secrets where name = 'arise_cron_secret';
 
 select cron.unschedule(jobid) from cron.job where jobname = 'arise-reminders';
-select cron.schedule('arise-reminders', '*/30 * * * *', $job$
+select cron.schedule('arise-reminders', '*/15 * * * *', $job$
   select net.http_post(
     url     := 'https://YOUR-PROJECT-REF.supabase.co/functions/v1/reminders',
     headers := jsonb_build_object(

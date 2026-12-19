@@ -294,5 +294,9 @@ window.ARISE = window.ARISE || {};
   A.BODY_WEEKLY_REWARD = 10;
 
   /* ---------- Reminders ---------- */
-  A.REMINDER_DEFAULTS = { enabled: false, streak: true, streakHour: 22, quest: true, questHour: 18, friends: true };
+  // water / move: repeating reminders every waterEvery / moveEvery minutes, only between fromHour and toHour.
+  A.REMINDER_DEFAULTS = { enabled: false, streak: true, streakHour: 22, quest: true, questHour: 18, friends: true,
+    water: false, waterEvery: 60, move: false, moveEvery: 60, fromHour: 8, toHour: 22, waterSince: 0, moveSince: 0 };
+  A.REMINDER_EVERY = [30, 45, 60, 90, 120, 180]; // interval choices in minutes
+  A.WATER_GOAL = 8; // glasses a day: the Hydration quest, and when water reminders stop
 })(window.ARISE);

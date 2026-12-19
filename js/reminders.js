@@ -2,6 +2,7 @@
    Two layers:
    1. Local (offline): timers fire a notification at your chosen times while the app is open or in
       the background. When you open the app after a reminder time, you get an in-app notice instead.
+      Water and move reminders repeat every few minutes (your choice) inside your active hours.
    2. Cloud push (optional): with Supabase + VAPID configured and GitHub sign-in, the device subscribes
       to Web Push and a scheduled Edge Function sends reminders even when the app is closed. */
 (function (A) {
@@ -26,6 +27,13 @@
   const readSent = () => { try { return JSON.parse(localStorage.getItem(SENT_KEY)) || {}; } catch (e) { return {}; } };
   const writeSent = s => { try { localStorage.setItem(SENT_KEY, JSON.stringify(s)); } catch (e) {} };
 
+  const durText = ms => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
+  // Today's active hours for the repeating reminders, as timestamps.
+  function activeHours(p, now = new Date()) {
+    const d0 = () => new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return { start: d0().setHours(p.fromHour), end: d0().setHours(p.toHour) };
+  }
+
   function untilMidnightText() {
     const n = new Date(), mins = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1) - n) / 60000);
     if (mins < 90) return `${mins} minutes`;
@@ -47,6 +55,18 @@
       if (!left.length) return null;
       return { title: '✦ Daily Quest awaits', body: `${left.length} objective${left.length === 1 ? '' : 's'} left: ${left.map(q => q.name).join(', ')}. They reset at midnight.`, tag: 'arise-quest' };
     }
+    if (kind === 'water') {
+      const w = E.rec(U.dayKey()).water || 0;
+      if (w >= A.WATER_GOAL) return null;
+      return { title: '💧 Hydration check', body: `${w} of ${A.WATER_GOAL} glasses today. Drink a glass of water and log it.`, tag: 'arise-water', url: './#recover' };
+    }
+    if (kind === 'move') {
+      const moved = E.movedAt(), start = activeHours(prefs()).start;
+      const body = moved >= start
+        ? `Nothing logged for ${durText(Date.now() - moved)}. Stand up and walk or stretch for a few minutes, then log it.`
+        : 'Stand up and walk or stretch for a few minutes. Log it to reset this timer.';
+      return { title: '🚶 Time to move', body, tag: 'arise-move', url: './#train' };
+    }
     return null;
   };
 
@@ -54,7 +74,7 @@
   async function show(m) {
     try {
       const reg = await swReady();
-      await reg.showNotification(m.title, { body: m.body, tag: m.tag, icon: ICON, badge: BADGE, data: { url: './' } });
+      await reg.showNotification(m.title, { body: m.body, tag: m.tag, icon: ICON, badge: BADGE, data: { url: m.url || './' } });
       return true;
     } catch (e) {
       try { new Notification(m.title, { body: m.body, icon: ICON }); return true; } catch (e2) { return false; }
@@ -69,6 +89,28 @@
     if (!m) return;
     sent[kind] = day;
     writeSent(sent);
+    if (document.visibilityState === 'visible' && R.onInApp) R.onInApp(m);
+    else if (R.permission() === 'granted') show(m);
+  };
+
+  // When the next water or move reminder is due: the interval after the last glass / movement /
+  // reminder, but not before your active hours start. null when none is due today.
+  R.nextDue = function (kind, now = Date.now()) {
+    const p = prefs();
+    if (!p.enabled || !p[kind] || !E.state.profile.onboarded) return null;
+    const rec = E.rec(U.dayKey());
+    if (kind === 'water' && (rec.water || 0) >= A.WATER_GOAL) return null;
+    const { start, end } = activeHours(p, new Date(now));
+    const last = kind === 'water' ? rec.waterAt || 0 : E.movedAt();
+    const due = Math.max(last, readSent()[kind + 'At'] || 0, p[kind + 'Since'] || 0, start) + p[kind + 'Every'] * 60e3;
+    return due < end ? due : null;
+  };
+  R.fire = function (kind) {
+    const sent = readSent();
+    sent[kind + 'At'] = Date.now();
+    writeSent(sent);
+    const m = R.message(kind);
+    if (!m) return;
     if (document.visibilityState === 'visible' && R.onInApp) R.onInApp(m);
     else if (R.permission() === 'granted') show(m);
   };
@@ -91,7 +133,15 @@
         R.check(kind); // opened the app after the reminder time: in-app notice
       }
     });
+    // With push active the server sends these, so the app doesn't repeat them.
+    if (!R.pushActive) ['water', 'move'].forEach(kind => {
+      const due = R.nextDue(kind);
+      if (due != null) timers.push(setTimeout(() => { R.fire(kind); R.schedule(); }, Math.max(1000, due - Date.now())));
+    });
   };
+  // A glass of water or a workout moves the next reminder back.
+  let again = 0;
+  E.on(ev => { if (ev.type === 'change') { clearTimeout(again); again = setTimeout(R.schedule, 500); } });
 
   /* ---------- permission & push ---------- */
   function b64ToU8(b64) {
@@ -135,6 +185,7 @@
       R.pushActive = false;
       R.pushError = e.message || String(e);
     }
+    R.schedule();
     changed();
   };
   R.unsubscribePush = async function () {
@@ -147,6 +198,7 @@
       }
     } catch (e) {}
     R.pushActive = false;
+    R.schedule();
     changed();
   };
 
