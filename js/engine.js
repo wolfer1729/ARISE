@@ -764,7 +764,7 @@
   /* ---------- reminders ---------- */
   E.setReminders = function (patch) {
     const r = S.profile.reminders, was = { enabled: r.enabled, water: r.water, move: r.move };
-    ['enabled', 'streak', 'quest', 'friends', 'water', 'move'].forEach(k => { if (k in patch) r[k] = !!patch[k]; });
+    ['enabled', 'streak', 'quest', 'water', 'move'].forEach(k => { if (k in patch) r[k] = !!patch[k]; });
     ['waterEvery', 'moveEvery'].forEach(k => { if (k in patch) r[k] = U.clamp(Math.round(+patch[k]) || 60, 15, 240); });
     if ('fromHour' in patch) { const h = Math.round(+patch.fromHour); r.fromHour = Number.isFinite(h) ? U.clamp(h, 0, 22) : 8; }
     if ('toHour' in patch) r.toHour = U.clamp(Math.round(+patch.toHour) || 22, 1, 24);

@@ -2,7 +2,7 @@
    Reads from Google's Health API (the successor to the Fitbit Web API): Fitbit and Pixel Watch data, plus phone
    steps that the Google Health app syncs from Health Connect. Browser-only: Google sign-in returns a short-lived
    read-only token to this page (no client secret, no server). Imports today and yesterday.
-   Needs window.ARISE_CONFIG.googleClientId (SETUP.md Part 4). */
+   Needs window.ARISE_CONFIG.googleClientId (SETUP.md Part 3). */
 (function (A) {
   'use strict';
   const cfg = window.ARISE_CONFIG || {};
@@ -22,7 +22,7 @@
   G.hasToken = () => !!readToken();
 
   // The Google redirect lands back here with #access_token=… Capture it before anything else reads the URL
-  // (the Supabase client would mistake it for its own login), then clean the address bar.
+  // (so a reload or a shared link never carries it), then clean the address bar.
   let pending = null; // { ok, error, silent }
   (function captureRedirect() {
     const h = location.hash;

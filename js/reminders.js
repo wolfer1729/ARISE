@@ -1,25 +1,18 @@
-/* ARISE — reminders.
-   Two layers:
-   1. Local (offline): timers fire a notification at your chosen times while the app is open or in
-      the background. When you open the app after a reminder time, you get an in-app notice instead.
-      Water and move reminders repeat every few minutes (your choice) inside your active hours.
-   2. Cloud push (optional): with Supabase + VAPID configured and GitHub sign-in, the device subscribes
-      to Web Push and a scheduled Edge Function sends reminders even when the app is closed. */
+/* ARISE — reminders, all on the device (no server).
+   Timers fire a notification at your chosen times while the app is open or in the background. When you
+   open the app after a reminder time, you get an in-app notice instead. Water and move reminders repeat
+   every few minutes (your choice) inside your active hours. */
 (function (A) {
   'use strict';
-  const E = A.engine, U = A.util, C = A.cloud;
-  const cfg = window.ARISE_CONFIG || {};
-  const SENT_KEY = 'arise.notified', AHEAD_KEY = 'arise.ahead';
+  const E = A.engine, U = A.util;
+  const SENT_KEY = 'arise.notified';
   const ICON = 'icons/icon-192.png', BADGE = 'icons/badge-72.png';
 
   const R = (A.reminders = {
     supported: 'Notification' in window && 'serviceWorker' in navigator && window.isSecureContext,
-    pushActive: false,
-    pushError: null,
     onInApp: null,   // UI hook: show an in-app notice instead of a system notification
     onChange: null,  // UI hook: re-render settings
   });
-  R.pushConfigured = () => !!(C.configured && cfg.vapidPublicKey && 'PushManager' in window);
   R.permission = () => (R.supported ? Notification.permission : 'unsupported');
   const prefs = () => E.state.profile.reminders;
   const changed = () => { if (R.onChange) R.onChange(); };
@@ -127,14 +120,12 @@
       if (!on) return;
       const ms = at(hour);
       if (ms > 0) {
-        // The cloud sends these when push is active; the local timer then only covers the app-open case.
-        timers.push(setTimeout(() => { if (!R.pushActive || document.visibilityState === 'visible') R.check(kind); }, ms));
+        timers.push(setTimeout(() => R.check(kind), ms));
       } else if (ms > -3 * 3600e3 && document.visibilityState === 'visible') {
         R.check(kind); // opened the app after the reminder time: in-app notice
       }
     });
-    // With push active the server sends these, so the app doesn't repeat them.
-    if (!R.pushActive) ['water', 'move'].forEach(kind => {
+    ['water', 'move'].forEach(kind => {
       const due = R.nextDue(kind);
       if (due != null) timers.push(setTimeout(() => { R.fire(kind); R.schedule(); }, Math.max(1000, due - Date.now())));
     });
@@ -143,102 +134,27 @@
   let again = 0;
   E.on(ev => { if (ev.type === 'change') { clearTimeout(again); again = setTimeout(R.schedule, 500); } });
 
-  /* ---------- permission & push ---------- */
-  function b64ToU8(b64) {
-    const pad = '='.repeat((4 - (b64.length % 4)) % 4);
-    const s = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
-    return Uint8Array.from(s, c => c.charCodeAt(0));
-  }
-  const sameKey = (buf, u8) => { if (!buf) return false; const a = new Uint8Array(buf); return a.length === u8.length && a.every((v, i) => v === u8[i]); };
-
+  /* ---------- permission ---------- */
   R.enable = async function () {
     if (!R.supported) return { ok: false, msg: 'Notifications need the installed app opened over https (for example your GitHub Pages link). On iPhone, Add to Home Screen first (iOS 16.4+).' };
     let p = Notification.permission;
     if (p === 'default') p = await Notification.requestPermission();
     if (p !== 'granted') return { ok: false, msg: p === 'denied' ? 'Notifications are blocked. Allow them for this site in your browser or phone settings, then try again.' : 'Permission was not granted.' };
     E.setReminders({ enabled: true });
-    await R.sync();
+    R.sync();
     return { ok: true };
   };
-  R.disable = async function () {
+  R.disable = function () {
     E.setReminders({ enabled: false });
-    await R.unsubscribePush();
-    R.schedule();
+    R.sync();
   };
   R.test = () => show({ title: 'ARISE', body: 'Notifications are working. The System will remind you.', tag: 'arise-test' });
 
-  R.subscribePush = async function () {
-    R.pushError = null;
-    const p = prefs();
-    if (!(R.pushConfigured() && C.status === 'signedIn' && R.permission() === 'granted' && p.enabled)) { R.pushActive = false; changed(); return; }
-    try {
-      const reg = await swReady();
-      const key = b64ToU8(cfg.vapidPublicKey);
-      let sub = await reg.pushManager.getSubscription();
-      if (sub && !sameKey(sub.options && sub.options.applicationServerKey, key)) { await sub.unsubscribe(); sub = null; }
-      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-      const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'UTC';
-      const r = await C.savePush(sub.toJSON(), tz, p);
-      R.pushActive = r.ok;
-      if (!r.ok) R.pushError = r.msg;
-    } catch (e) {
-      R.pushActive = false;
-      R.pushError = e.message || String(e);
-    }
-    R.schedule();
-    changed();
-  };
-  R.unsubscribePush = async function () {
-    try {
-      const reg = await navigator.serviceWorker.getRegistration();
-      const sub = reg && (await reg.pushManager.getSubscription());
-      if (sub) {
-        if (C.status === 'signedIn') await C.deletePush(sub.endpoint);
-        await sub.unsubscribe();
-      }
-    } catch (e) {}
-    R.pushActive = false;
+  // Re-apply everything after a settings change or app start.
+  R.sync = function () {
     R.schedule();
     changed();
   };
 
-  // Re-apply everything after a settings change, sign-in, or app start.
-  R.sync = async function () {
-    R.schedule();
-    if (prefs().enabled) await R.subscribePush();
-    else changed();
-  };
-
-  // Drop this device's push subscription from the server before the session ends.
-  const signOut = C.signOut;
-  C.signOut = async function () { await R.unsubscribePush(); return signOut.apply(C, arguments); };
-
-  /* ---------- "a friend passed you" while the app is open (the server does it when push is active) ---------- */
-  function weekOf(snap) {
-    if (!snap || !Array.isArray(snap.days)) return 0;
-    const cutoff = U.addDays(U.dayKey(), -6);
-    return snap.days.filter(x => x && typeof x.d === 'string' && x.d >= cutoff).reduce((a, x) => a + (Number.isFinite(+x.m) ? +x.m : 0), 0);
-  }
-  function checkFriends() {
-    const p = prefs();
-    if (!C.friendsLoaded || !E.state.profile.onboarded) return;
-    const mine = E.weekMinutes(), today = U.dayKey();
-    const ahead = C.friends.filter(f => f.snap && weekOf(f.snap) > mine);
-    let prev = null;
-    try { prev = JSON.parse(localStorage.getItem(AHEAD_KEY)); } catch (e) {}
-    try { localStorage.setItem(AHEAD_KEY, JSON.stringify({ day: today, ids: ahead.map(f => f.id) })); } catch (e) {}
-    if (!prev || !Array.isArray(prev.ids) || prev.day < U.addDays(today, -1)) return; // first look, or too old to compare
-    if (!p.enabled || !p.friends || R.pushActive) return;
-    const passed = ahead.filter(f => !prev.ids.includes(f.id));
-    if (!passed.length || !R.onInApp) return;
-    const f = passed[0], more = passed.length - 1;
-    R.onInApp({ tag: 'arise-friend', title: `⚔ ${f.name}${more ? ` and ${more} other${more > 1 ? 's' : ''}` : ''} passed you this week (${weekOf(f.snap)} vs your ${mine} min)` });
-  }
-
-  let lastStatus = null, lastFriendsAt = 0;
-  C.on(() => {
-    if (C.status !== lastStatus) { lastStatus = C.status; if (C.status === 'signedIn' || C.status === 'signedOut') R.sync(); }
-    if (C.friendsAt && C.friendsAt !== lastFriendsAt) { lastFriendsAt = C.friendsAt; checkFriends(); }
-  });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') R.schedule(); });
 })(window.ARISE);

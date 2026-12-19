@@ -1,9 +1,9 @@
 /* ARISE service worker: offline app shell. Bump VERSION when files change. */
-const VERSION = 'arise-v10';
+const VERSION = 'arise-v11';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/badge-72.png',
-  'js/data.js', 'js/engine.js', 'js/fx.js', 'js/frames.js', 'js/config.js', 'js/health.js', 'js/cloud.js', 'js/reminders.js', 'js/ui.js', 'vendor/supabase.js',
+  'js/data.js', 'js/engine.js', 'js/fx.js', 'js/frames.js', 'js/config.js', 'js/health.js', 'js/cloud.js', 'js/reminders.js', 'js/ui.js',
   'fonts/new-rocker-400.woff2', 'fonts/rajdhani-500.woff2', 'fonts/rajdhani-600.woff2', 'fonts/rajdhani-700.woff2',
   'fonts/inter-400.woff2', 'fonts/inter-500.woff2', 'fonts/inter-600.woff2', 'fonts/inter-700.woff2',
 ];
@@ -20,13 +20,13 @@ self.addEventListener('activate', e => {
 
 // Stale-while-revalidate: answer instantly from the device cache (works offline),
 // refresh the cache in the background so the next launch gets updates.
-// Requests to other origins (Supabase API, GitHub avatars) pass straight through.
+// Requests to other origins (GitHub and Google APIs, avatars) pass straight through.
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   const url = new URL(req.url);
   const scope = new URL(self.registration.scope);
-  // The app page itself, with or without ?code= (OAuth return) or ?add= (invite link).
+  // The app page itself, with or without a query string (old links) or #hash (Google sign-in return).
   const isShell = req.mode === 'navigate' && (url.pathname === scope.pathname || url.pathname === scope.pathname + 'index.html');
   const key = isShell ? './' : req;
   e.respondWith(
@@ -39,16 +39,6 @@ self.addEventListener('fetch', e => {
       return (await network) || (isShell ? cache.match('index.html') : Response.error());
     })
   );
-});
-
-// Web Push from the reminders Edge Function. Payload: { title, body, tag, url }.
-self.addEventListener('push', e => {
-  let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'ARISE', {
-    body: d.body || '', tag: d.tag || 'arise', renotify: !!d.tag,
-    icon: 'icons/icon-192.png', badge: 'icons/badge-72.png', data: { url: d.url || './' },
-  }));
 });
 
 // Tapping a notification focuses an open ARISE window, or opens one, on the screen it links to.

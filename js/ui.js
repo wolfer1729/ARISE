@@ -9,8 +9,8 @@
   const GH = '<svg class="gh-i" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>';
 
   const UI = (A.ui = {
-    tab: 'status', logTab: 'train', cat: 'all', shopTab: 'weapons', jTab: 'overview', friendSort: 'level',
-    sheet: null, lastAct: {}, friendMsg: null, bodyM: 'weight', bodyRange: '90',
+    tab: 'status', logTab: 'train', cat: 'all', shopTab: 'weapons', jTab: 'overview',
+    sheet: null, lastAct: {}, bodyM: 'weight', bodyRange: '90',
   });
 
   /* ================= sound & haptics ================= */
@@ -145,7 +145,7 @@
       const t = E.trial();
       $('#quest-dot').hidden = !(q.list.some(x => x.done && !x.claimed) || q.clear.ready || (t && t.ready));
     }
-    $('#friend-dot').hidden = !(C.incoming.length || C.conflict);
+    $('#sync-dot').hidden = !(C.conflict || C.status === 'expired');
   }
 
   /* ================= views ================= */
@@ -465,87 +465,13 @@
       <div class="i-a">${equipped ? '<span class="pill good">Equipped</span>' : ''}${action}</div></div>`;
   }
 
-  /* ----- friends ----- */
-  VIEWS.friends = function () {
-    if (!C.configured) {
-      return panel('Friends & GitHub', `<p>Link your account with <b>GitHub</b> to back up your progress, play on several devices, and compete with friends.</p>
-        <ul class="ticks"><li>Add friends by GitHub username or invite link</li><li>Leaderboards: level, weekly minutes, streak, power</li><li>See each friend’s class, rank, stats and recent training</li></ul>
-        <button class="btn gh block" data-a="ghSignIn">${GH} Continue with GitHub</button>`);
-    }
-    if (C.status === 'loading') return panel('Friends', '<p class="muted">Connecting to the cloud…</p>');
-    if (C.status !== 'signedIn') {
-      return panel('Link with GitHub', `<p>Sign in with GitHub to:</p>
-        <ul class="ticks"><li>Back up and sync your progress across devices</li><li>Add friends by GitHub username</li><li>See their level, rank, class, streak and weekly training</li></ul>
-        ${C.error ? `<p class="bad-t small">${esc(C.error)}</p>` : ''}
-        <button class="btn gh block" data-a="ghSignIn">${GH} Continue with GitHub</button>
-        <p class="muted small">Friends see your progress card: name, level, rank, class, stats, streak and recent activities. Your food log and body weight stay private.</p>
-        <button class="btn ghost sm" data-a="guide" data-id="github">How it works</button>`);
-    }
-    let h = '';
-    if (C.conflict) h += conflictPanel();
-    const me = C.user;
-    const sy = C.sync;
-    const syncTxt = { idle: sy.at ? `Synced ${ago(sy.at)}` : 'Synced', pending: 'Changes waiting to sync', syncing: 'Syncing…', offline: 'Offline: will sync when you’re back online', error: `Sync error: ${sy.error || ''}`, conflict: 'Choose which save to keep' }[sy.state];
-    h += panel('Account', `<div class="me-card">${avatar(me.avatar, '◈', 'md')}
-      <div><b>${esc(me.name || me.login)}</b><small>${GH} @${esc(me.login)}</small><small class="${sy.state === 'error' ? 'bad-t' : 'muted'}">${esc(syncTxt)}</small></div>
-      <div class="me-btns"><button class="btn sm ghost" data-a="syncNow">Sync</button><button class="btn sm ghost" data-a="ghSignOut">Sign out</button></div></div>`);
-
-    const pending = UI.friendDraft != null ? UI.friendDraft : C.pendingAdd && C.pendingAdd !== me.login ? C.pendingAdd : '';
-    h += panel('Add a friend', `<form data-form="addFriend" class="add-form">
-        <input name="login" placeholder="GitHub username" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(pending)}" aria-label="Friend's GitHub username">
-        <button class="btn primary" type="submit">Send</button></form>
-      ${UI.friendMsg ? `<p class="small ${UI.friendMsg.ok ? 'good-t' : 'bad-t'}">${esc(UI.friendMsg.msg)}</p>` : ''}
-      <div class="invite"><span class="muted small">Or share your invite link:</span><button class="btn sm ghost" data-a="copyInvite">Copy invite link</button></div>`);
-
-    if (C.incoming.length || C.outgoing.length) {
-      h += panel('Requests', `<ul class="people">${C.incoming.map(p => `<li>${avatar(p.avatar, '?', 'sm')}<div><b>${esc(p.name)}</b><small>@${esc(p.login)} wants to be friends</small></div>
-          <div class="p-btns"><button class="btn sm primary" data-a="acceptF" data-id="${p.fid}">Accept</button><button class="btn sm ghost" data-a="removeF" data-id="${p.fid}" aria-label="Decline">✕</button></div></li>`).join('')}
-        ${C.outgoing.map(p => `<li>${avatar(p.avatar, '?', 'sm')}<div><b>${esc(p.name)}</b><small>@${esc(p.login)} · waiting</small></div>
-          <div class="p-btns"><button class="btn sm ghost" data-a="removeF" data-id="${p.fid}">Cancel</button></div></li>`).join('')}</ul>`);
-    }
-
-    const rows = C.friends.map(f => friendRow(f)).concat([meRow()]);
-    const key = { level: r => r.level * 1e6 + r.xpish, week: r => r.week, streak: r => r.streak, power: r => r.power }[UI.friendSort];
-    rows.sort((a, b) => key(b) - key(a));
-    const metric = r => ({ level: `Lv ${r.level}`, week: `${fmt(r.week)} min`, streak: `🔥 ${r.streak}`, power: `⚡ ${fmt(r.power)}` }[UI.friendSort]);
-    h += panel('Leaderboard', `${seg([{ id: 'level', name: 'Level' }, { id: 'week', name: 'This week' }, { id: 'streak', name: 'Streak' }, { id: 'power', name: 'Power' }], UI.friendSort, 'fsort')}
-      ${C.friendsLoading && !C.friendsLoaded ? '<p class="muted">Loading friends…</p>' : ''}
-      ${C.error ? `<p class="bad-t small">${esc(C.error)}</p>` : ''}
-      <ol class="board">${rows.map((r, i) => `<li class="${r.me ? 'me' : ''}" ${r.me ? '' : `data-a="openFriend" data-id="${esc(r.id)}" tabindex="0" role="button"`}>
-        <span class="pos">${i + 1}</span>${avatar(r.avatar, r.icon, 'sm')}
-        <div class="b-who"><b>${esc(r.name)}${r.me ? ' (you)' : ''}</b><small>${esc(r.icon)} ${esc(r.cls)} · ${r.stale ? `seen ${ago(r.at)}` : `🔥 ${r.streak}`}</small></div>
-        ${rankBadge(r.rank, 'sm')}<span class="b-m">${metric(r)}</span></li>`).join('')}</ol>
-      ${!C.friends.length && C.friendsLoaded ? '<p class="muted small">No friends yet. Add someone by GitHub username or send your invite link.</p>' : ''}`,
-      { right: `<button class="link" data-a="refreshF">${C.friendsLoading ? 'Refreshing…' : 'Refresh'}</button>` });
-    return h;
-  };
-  function snapWeek(snap) {
-    if (!snap || !Array.isArray(snap.days)) return 0;
-    const cutoff = U.addDays(U.dayKey(), -6);
-    return snap.days.filter(x => x && typeof x.d === 'string' && x.d >= cutoff).reduce((a, x) => a + num(x.m), 0);
-  }
-  function snapStreak(snap) {
-    if (!snap || !Array.isArray(snap.days)) return 0;
-    const yest = U.addDays(U.dayKey(), -1);
-    const lastActive = snap.days.filter(x => x && num(x.m) >= E.STREAK_MIN && typeof x.d === 'string').map(x => x.d).sort().pop();
-    return lastActive && lastActive >= yest ? num(snap.streak) : 0;
-  }
-  function friendRow(f) {
-    const s = f.snap || {};
-    return { id: f.id, me: false, name: f.name || f.login, avatar: f.avatar, icon: (s.cls && s.cls.icon) || '◈', cls: (s.cls && s.cls.name) || 'No data yet',
-      level: num(s.level) || 1, xpish: 0, rank: s.rank || 'E', week: snapWeek(s), streak: snapStreak(s), power: num(s.power), at: num(s.at), stale: !s.at || Date.now() - num(s.at) > 2 * 864e5 };
-  }
-  function meRow() {
-    const cls = E.classInfo();
-    return { id: 'me', me: true, name: S().profile.name, avatar: C.user && C.user.avatar, icon: cls.icon, cls: cls.name, level: E.level(), xpish: E.levelInfo().into,
-      rank: E.rank().id, week: E.weekMinutes(), streak: E.streak(), power: E.derived().power, at: Date.now(), stale: false };
-  }
   function conflictPanel() {
     const c = C.conflict;
     const when = ts => (ts ? new Date(ts).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'unknown');
-    return panel('Choose your save', `<p>This device and your cloud backup both have progress. Which one should be kept? The other will be overwritten.</p>
+    return panel('Choose your save', `<p>This device and your GitHub backup both have progress. Which one should be kept? The other will be overwritten.</p>
       <div class="conflict">
-        <button class="btn ghost block" data-a="resolve" data-id="cloud"><b>☁ Cloud save</b><small>${esc(c.cloudName)} · Lv ${c.cloudLevel} · ${when(c.cloudTs)}</small></button>
+        ${c.cloud ? `<button class="btn ghost block" data-a="resolve" data-id="cloud"><b>${GH} GitHub save</b><small>${esc(c.cloudName)} · Lv ${c.cloudLevel} · ${when(c.cloudTs)}</small></button>`
+          : '<p class="warn-t small">The save on GitHub can’t be read, so only this device’s progress can be kept.</p>'}
         <button class="btn ghost block" data-a="resolve" data-id="local"><b>📱 This device</b><small>${esc(c.localName)} · Lv ${c.localLevel} · ${when(c.localTs)}</small></button>
       </div><p class="muted small">Tip: export a backup from Journal → Settings first if you’re unsure.</p>`, { cls: 'warn-panel' });
   }
@@ -584,10 +510,7 @@
         <label class="check"><input type="checkbox" name="hardcore" ${s.profile.hardcore ? 'checked' : ''}> Hardcore mode: an idle day costs 10 + 2 × level coins</label>
         <label class="check"><input type="checkbox" name="sound" ${s.profile.sound ? 'checked' : ''}> Sound effects</label>
         <button class="btn primary" type="submit">Save</button></form>`);
-      const ghGuide = '<button class="btn ghost" data-a="guide" data-id="github">How to connect</button>';
-      h += panel('GitHub account', C.configured && C.status === 'signedIn'
-        ? `<p>${GH} Linked as <b>@${esc(C.user.login)}</b>. Progress syncs automatically.</p><div class="row-btns wrap"><button class="btn ghost" data-a="tab" data-id="friends">Open Friends</button>${ghGuide}</div>`
-        : `<p>Not linked. Sign in to back up your progress and add friends.</p><div class="row-btns wrap"><button class="btn gh" data-a="ghSignIn">${GH} Continue with GitHub</button>${ghGuide}</div>`);
+      h += githubPanel();
       h += healthPanel();
       h += remindersPanel();
       h += panel('Your data', `<p class="muted small">${E.storageOk ? 'Saved on this device.' : '⚠ This browser is blocking storage. Progress will be lost when you close the tab. Export often.'} ${s.log.length} log entries.</p>
@@ -678,7 +601,7 @@
       <div class="e-b"><b>${esc(longDay(e.day))}</b><small>${MKEYS.filter(k => e[k] != null).map(k => `${A.METRICS[k].name} ${mVal(k, e[k])} ${A.METRICS[k].unit}`).join(' · ')}</small></div>
       <button class="x" data-a="delBody" data-id="${e.day}" aria-label="Delete the check-in from ${esc(longDay(e.day))}">✕</button></li>`).join('')}</ul>`,
       { right: rows.length > 12 ? `<span class="muted">${rows.length} total</span>` : '' });
-    h += '<p class="muted small pad">🔒 Body data never appears on your friends’ screens. With GitHub linked, it is part of your private cloud backup that only you can read. Trends are for motivation, not medical advice.</p>';
+    h += '<p class="muted small pad">🔒 Body data stays on this device. With GitHub connected, it is also in your secret backup gist.</p>';
     return h;
   }
 
@@ -765,6 +688,37 @@
   let resizeT = 0;
   window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(drawLineCharts, 150); });
 
+  /* ----- GitHub backup ----- */
+  function githubPanel() {
+    let h = C.conflict ? conflictPanel() : '';
+    if (C.status === 'off') return h + panel('GitHub backup', `<p class="small">Save your progress to your own GitHub account. Restore it on a new phone, or use ARISE on two devices.</p>
+      <div class="row-btns wrap"><button class="btn gh" data-a="ghSignIn">${GH} Connect GitHub</button></div>`);
+    const sy = C.sync;
+    const syncTxt = C.status === 'expired' ? '<span class="warn-t">⚠ Your GitHub key expired or was deleted. Connect again to keep backing up.</span>'
+      : { idle: `✔ Backed up${sy.at ? ` ${ago(sy.at)}` : ''}`, pending: 'Changes waiting to back up…', syncing: 'Backing up…', offline: 'Offline: backs up when you’re online again',
+        error: `<span class="bad-t">Backup failed: ${esc(sy.error || '')}</span>`, conflict: '<span class="warn-t">Choose which save to keep (above)</span>' }[sy.state] || '';
+    return h + panel('GitHub backup', `<div class="me-card">${avatar(C.user.avatar, '◈', 'md')}
+        <div><b>${esc(C.user.name || C.user.login)}</b><small>${GH} @${esc(C.user.login)}</small><small class="muted">${syncTxt}</small></div></div>
+      <div class="row-btns wrap">${C.status === 'expired' ? `<button class="btn gh" data-a="ghSignIn">${GH} Connect again</button>` : '<button class="btn ghost" data-a="syncNow">⟳ Back up now</button>'}
+        ${C.gistUrl ? `<a class="btn ghost" href="${esc(C.gistUrl)}" target="_blank" rel="noopener">View on GitHub</a>` : ''}
+        <button class="btn ghost" data-a="ghSignOut">Disconnect</button></div>
+      <p class="muted small">Your save is kept in a secret gist on your GitHub account and updates a few seconds after every change. Disconnecting leaves it there.</p>`);
+  }
+  // The steps to connect: make a key on GitHub (already filled in), paste it here.
+  function connectGitHub() {
+    sysWin({ tag: 'gh-connect', cls: 'guide', title: 'Connect GitHub', html: `
+      <ol class="steps">
+        <li>Tap <b>Create key on GitHub</b> and sign in. Everything is already filled in: scroll down and tap <b>Generate token</b>.</li>
+        <li>Copy the key it shows. It starts with <code>github_pat_</code>.</li>
+        <li>Come back, paste it below and tap <b>Connect</b>.</li>
+      </ol>
+      <a class="btn ghost block" href="${esc(C.tokenUrl())}" target="_blank" rel="noopener">${GH} Create key on GitHub</a>
+      <input id="gh-token" class="ask-mail" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key: github_pat_…" aria-label="GitHub key">
+      <button class="btn primary block" data-a="ghConnectGo">Connect</button>
+      <p class="muted small">The key can only read and write your gists, and it stays on this device. Your progress goes into a secret gist: it isn’t on your profile or in search.</p>`,
+      ok: 'Cancel', okCls: 'ghost' });
+  }
+
   /* ----- Google Health import ----- */
   const GH_I = '<span class="gh-health" aria-hidden="true">♥</span>';
   function healthStrip() {
@@ -798,16 +752,12 @@
     let status;
     if (!p.enabled) status = '<span class="muted">Off.</span>';
     else if (perm !== 'granted') status = '<span class="warn-t">⚠ Notifications are blocked for this site. Allow them in your browser or phone settings.</span>';
-    else if (R.pushActive) status = '<span class="good-t">✔ On with push: reminders arrive even when ARISE is closed.</span>';
-    else if (R.pushError) status = `<span class="warn-t">On while ARISE is open. Push failed: ${esc(R.pushError)}</span>`;
-    else if (R.pushConfigured() && C.status !== 'signedIn') status = 'On while ARISE is open. Link GitHub to also get them when the app is closed.';
-    else status = 'On while ARISE is open or recently used. This copy has no push server, so a fully closed app can’t remind you.';
+    else status = 'On. Reminders come while ARISE is open or was used recently. A fully closed app can’t send them.';
     const dis = p.enabled ? '' : 'disabled';
     return panel('Reminders', `<p class="small">${status}</p>
       <div class="form rem">
         <label class="check"><input type="checkbox" data-rem="streak" ${p.streak ? 'checked' : ''} ${dis}><span>Streak warning if you haven’t trained yet</span><select data-rem="streakHour" ${dis} aria-label="Streak warning time">${opts(12, 23, p.streakHour)}</select></label>
         <label class="check"><input type="checkbox" data-rem="quest" ${p.quest ? 'checked' : ''} ${dis}><span>Daily Quest nudge if objectives are left</span><select data-rem="questHour" ${dis} aria-label="Quest nudge time">${opts(5, 23, p.questHour)}</select></label>
-        <label class="check"><input type="checkbox" data-rem="friends" ${p.friends ? 'checked' : ''} ${dis || (C.configured ? '' : 'disabled')}><span>A friend passes you on the weekly leaderboard${C.configured ? '' : ' <small>(needs GitHub link)</small>'}</span></label>
         <label class="check"><input type="checkbox" data-rem="water" ${p.water ? 'checked' : ''} ${dis}><span>💧 Drink water, until ${A.WATER_GOAL} glasses</span><select data-rem="waterEvery" ${dis} aria-label="Water reminder interval">${everyOpts(p.waterEvery, 'every ')}</select></label>
         <label class="check"><input type="checkbox" data-rem="move" ${p.move ? 'checked' : ''} ${dis}><span>🚶 Move, when nothing is logged for</span><select data-rem="moveEvery" ${dis} aria-label="Move reminder interval">${everyOpts(p.moveEvery, '')}</select></label>
         <div class="rem-hours"><span>Water and move reminders only from</span><select data-rem="fromHour" ${dis} aria-label="Start of reminder hours">${opts(4, 14, p.fromHour)}</select><span>to</span><select data-rem="toHour" ${dis} aria-label="End of reminder hours">${opts(15, 24, p.toHour)}</select></div>
@@ -965,28 +915,6 @@
       ${wk ? `<p class="muted small">At a steady 0.5 kg a week, that is about ${wk} week${wk === 1 ? '' : 's'}.</p>` : ''}${foot}`;
   };
 
-  SHEETS.friend = function () {
-    const f = C.friends.find(x => x.id === UI.sheet.id);
-    if (!f) return '<p class="muted">Friend not found.</p>';
-    const s = f.snap || {}, r = friendRow(f);
-    const days = {};
-    (Array.isArray(s.days) ? s.days : []).forEach(x => { if (x && typeof x.d === 'string') days[x.d] = num(x.m); });
-    const st = s.stats || {};
-    const maxStat = Math.max(40, ...A.STATS.map(k => num(st[k])));
-    const gear = [s.weapon].concat(Array.isArray(s.artifacts) ? s.artifacts : []).filter(x => x && x.name);
-    let h = `<div class="sheet-head">${avatar(f.avatar, r.icon, 'md')}<div><b>${esc(f.name)}</b><small>@${esc(f.login)}${s.title ? ` · “${esc(s.title)}”` : ''}</small></div>
-      <button class="x" data-a="closeSheet" aria-label="Close">✕</button></div>`;
-    if (!f.snap) return h + '<p class="muted">They haven’t synced any progress yet.</p>' + `<button class="btn ghost block" data-a="removeF" data-id="${f.fid}">Remove friend</button>`;
-    h += `<div class="f-top">${rankBadge(r.rank, 'lg')}<div><b class="f-lv">Lv ${r.level}</b><span>${esc(r.icon)} ${esc(r.cls)}</span><small class="muted">Updated ${ago(r.at)}</small></div></div>
-      <div class="tiles">${tile('Streak', `🔥 ${r.streak}`)}${tile('This week', `${fmt(r.week)}<small> min</small>`)}${tile('Power', fmt(r.power))}${tile('Rifts', fmt(num(s.rifts)))}${tile('Best streak', fmt(num(s.best)))}${tile('Junk-free', `${num(s.clean7)}/7 days`)}</div>
-      <h4 class="sub">Last 7 days</h4>${columnChart(weekPoints(null, days), { unit: 'min', label: `${f.name}'s active minutes, last 7 days` })}
-      <h4 class="sub">Stats</h4><div class="stats">${A.STATS.map(k => `<div class="stat"><span class="sk"><i style="background:${A.STAT_INFO[k].color}"></i>${k}</span><b class="sv">${num(st[k])}</b>${bar((num(st[k]) / maxStat) * 100, 'thin', A.STAT_INFO[k].color)}</div>`).join('')}</div>
-      ${gear.length ? `<h4 class="sub">Gear</h4><div class="chips">${gear.map(g => `<span class="chip" style="--rar:${(A.RARITY[g.rarity] || A.RARITY.common).color}">${esc(g.icon)} ${esc(g.name)}</span>`).join('')}</div>` : ''}
-      ${Array.isArray(s.recent) && s.recent.length ? `<h4 class="sub">Recent training</h4><ul class="entries">${s.recent.map(e => `<li class="entry"><span class="e-ic">${esc(e.icon)}</span><div class="e-b"><b>${esc(e.name)}</b><small>${e.steps ? `${fmt(num(e.steps))} steps` : `${fmt(num(e.min))} min`} · ${esc(typeof e.day === 'string' ? dayLabel(e.day) : '')}</small></div></li>`).join('')}</ul>` : ''}
-      <button class="btn ghost block" data-a="removeF" data-id="${f.fid}">Remove friend</button>`;
-    return h;
-  };
-
   /* ================= system windows & toasts ================= */
   const winQueue = [];
   let winOpen = false, winTag = null;
@@ -1017,7 +945,7 @@
     setTimeout(() => el.classList.add('out'), 2800);
     setTimeout(() => el.remove(), 3300);
   }
-  /* ----- "How to connect" guides for GitHub and Google Health, shown as System windows.
+  /* ----- "How to connect" guide for Google Health, shown as System windows.
      The links in them are this copy's real address, so the owner can paste them straight into
      Supabase / GitHub / Google Cloud. ----- */
   function appLinks() {
@@ -1027,74 +955,43 @@
   }
   const urlRow = t => `<span class="url-row"><code>${esc(t)}</code><button class="btn sm ghost" data-a="copyText" data-t="${esc(t)}" aria-label="Copy ${esc(t)}">Copy</button></span>`;
   const guideState = (ok, text) => `<p class="g-state ${ok ? 'good-t' : 'warn-t'}">${ok ? '✔' : '⚠'} ${text}</p>`;
-  function connectGuide(kind) {
+  // Google Health: what players do, and the owner's one-time setup.
+  function connectGuide() {
     const { origin, app, web } = appLinks();
     const where = web && !/\.github\.io$/.test(location.hostname)
-      ? `<p class="muted">These links use the address you opened ARISE from (<code>${esc(origin)}</code>). If you and your friends use the GitHub Pages address, use that one instead.</p>` : '';
-    let title, html;
-    if (kind === 'google') {
-      const G = A.health, H = S().health;
-      title = 'Connect Google Health';
-      html = (!G.configured ? guideState(false, 'Not set up in this copy yet. The app owner does <b>Part B</b> once (about 15 minutes). After that, everyone on the test-user list just does <b>Part A</b>.')
-        : H.linked ? guideState(true, 'Connected. Steps and workouts import automatically; tap <b>⟳ Sync</b> any time.')
-        : guideState(true, 'This copy is ready. Make sure the owner added your Google account as a test user, then do <b>Part A</b>.')) + `
-      <h3>A · Connect your Google account (everyone)</h3>
-      <ol class="steps">
-        <li>Tap <b>Ask for access</b> (Journal → Settings → Google Health) to send the owner your Gmail. They add it as a <b>test user</b> (Part B, step 4). Without it, Google says “Access blocked”.</li>
-        <li>On your phone, install the <b>Google Health</b> app (or use a Fitbit / Pixel Watch) and let it sync once. On Android, turn on <b>Health Connect</b> so the phone’s own step count flows in. (Google Fit’s API shuts down at the end of 2026, so ARISE reads Google Health instead.)</li>
-        <li>In ARISE tap <b>Log → Train → Connect</b>, or <b>Journal → Settings → Google Health → Connect Google Health</b>.</li>
-        <li>Choose a <b>personal</b> Google account (work and school accounts aren’t supported). If Google says it hasn’t verified the app, tap <b>Continue</b>, then allow read access to activity and fitness data.</li>
-        <li>You land back in ARISE and today’s and yesterday’s steps and workouts import straight away. Later it syncs when you open the app, or tap <b>⟳ Sync</b>.</li>
-      </ol>
-      <p>Read-only: ARISE never changes your Google data and keeps what it imports on this device. Each workout is imported once; steps outside workouts count as walking, so don’t also log them by hand.</p>
-      <h3>B · One-time setup (app owner)</h3>
-      <ol class="steps">
-        <li>Open <b>console.cloud.google.com</b> → project picker → <b>New project</b> (for example “arise”).</li>
-        <li><b>APIs &amp; Services → Library</b>: search <b>Google Health API</b> → <b>Enable</b>.</li>
-        <li><b>Google Auth Platform → Branding</b>: app name ARISE, your support email, and home page ${urlRow(app)}</li>
-        <li><b>Audience</b>: user type <b>External</b>, publishing status <b>Testing</b>. Under <b>Test users</b>, add the Gmail address of everyone who will connect (up to 100).</li>
-        <li><b>Data Access → Add or remove scopes</b>: add ${urlRow(G.scope)}</li>
-        <li><b>Clients → Create client → Web application</b>.<br>Authorized JavaScript origin: ${urlRow(origin)}Authorized redirect URI (exactly this, with the trailing slash): ${urlRow(app)}</li>
-        <li>Copy the <b>Client ID</b> (it ends in <code>.apps.googleusercontent.com</code>) into <code>js/config.js</code> as <code>googleClientId</code>. No client secret is needed; the client ID is safe to publish.</li>
-        <li>Bump <code>VERSION</code> in <code>sw.js</code>, commit and push, then open ARISE twice so the update loads.</li>
-      </ol>${where}
-      <h3>If something goes wrong</h3>
-      <table><tbody>
-        <tr><td>Google says <code>redirect_uri_mismatch</code></td><td>The redirect URI in the Google client must match the app address exactly, trailing slash and capitals included.</td></tr>
-        <tr><td>“Access blocked” or “app has not completed verification”</td><td>Add that Google account under <b>Audience → Test users</b>.</td></tr>
-        <tr><td>Connected, but no steps arrive</td><td>Open the Google Health (or Fitbit) app on the phone so it syncs, then tap <b>⟳ Sync</b>.</td></tr>
-      </tbody></table>`;
-    } else {
-      title = 'Connect GitHub';
-      html = (!C.configured ? guideState(false, 'Not set up in this copy yet. The app owner does <b>Part B</b> once (about 10 minutes). After that, everyone just does <b>Part A</b>.')
-        : C.status === 'signedIn' ? guideState(true, `Linked as <b>@${esc(C.user.login)}</b>. Nothing else to do.`)
-        : guideState(true, 'This copy is ready. You only need <b>Part A</b>.')) + `
-      <h3>A · Link your account (everyone)</h3>
-      <ol class="steps">
-        <li>Open the <b>Friends</b> tab (or <b>Journal → Settings → GitHub account</b>) and tap <b>Continue with GitHub</b>.</li>
-        <li>Sign in to GitHub (a free account from github.com is fine) and tap <b>Authorize</b>.</li>
-        <li>You come back to ARISE signed in. Your progress uploads and keeps syncing. On another device, sign in the same way to restore it; if both devices have progress, ARISE asks which save to keep.</li>
-        <li>Add friends in <b>Friends</b> by GitHub username (they must have signed in once), or tap <b>Copy invite link</b> and send it to them.</li>
-      </ol>
-      <p>Friends see your name, level, rank, class, stats, streak and recent training. Your food log, body metrics, coins and settings stay private.</p>
-      <h3>B · One-time setup (app owner)</h3>
-      <ol class="steps">
-        <li>Sign up at <b>supabase.com</b> (the free plan is enough) → <b>New project</b>.</li>
-        <li>Supabase → <b>SQL Editor → New query</b>: paste the whole file <code>supabase/schema.sql</code> from the ARISE repository → <b>Run</b>.</li>
-        <li>GitHub → <b>Settings → Developer settings → OAuth Apps → New OAuth App</b>.<br>Homepage URL: ${urlRow(app)}Authorization callback URL: <code>https://&lt;project-ref&gt;.supabase.co/auth/v1/callback</code> (Supabase shows this exact link on its GitHub provider page). Then tap <b>Generate a new client secret</b>.</li>
-        <li>Supabase → <b>Authentication → Sign In / Providers → GitHub</b>: turn it on, paste the <b>Client ID</b> and <b>Client Secret</b>, save.</li>
-        <li>Supabase → <b>Authentication → URL Configuration</b>: set <b>Site URL</b> and add a <b>Redirect URL</b>, both: ${urlRow(app)}</li>
-        <li>Supabase → <b>Project Settings → API Keys</b>: copy the <b>Project URL</b> and the <b>anon / publishable</b> key into <code>js/config.js</code> as <code>supabaseUrl</code> and <code>supabaseAnonKey</code>. Both are safe to publish. Never use the <b>service_role / secret</b> key.</li>
-        <li>Bump <code>VERSION</code> in <code>sw.js</code>, commit and push, then open ARISE twice. The Friends tab now shows <b>Continue with GitHub</b>.</li>
-      </ol>${where}
-      <h3>If something goes wrong</h3>
-      <table><tbody>
-        <tr><td>Sign-in ends on a Supabase error page</td><td>The app address isn’t in Supabase <b>Redirect URLs</b>, or the GitHub callback URL is wrong.</td></tr>
-        <tr><td>“No ARISE player with that GitHub username”</td><td>Your friend hasn’t signed in with GitHub yet. Send them your invite link.</td></tr>
-        <tr><td>Sync error mentioning “row-level security”</td><td>Run <code>supabase/schema.sql</code> again.</td></tr>
-      </tbody></table>`;
-    }
-    sysWin({ cls: 'manual guide', title, ok: 'Got it', html: `<div class="manual-body">${html}</div>` });
+      ? `<p class="muted">These links use the address you opened ARISE from (<code>${esc(origin)}</code>). If you use the GitHub Pages address, use that one instead.</p>` : '';
+    let html;
+    const G = A.health, H = S().health;
+    html = (!G.configured ? guideState(false, 'Not set up in this copy yet. The app owner does <b>Part B</b> once (about 15 minutes). After that, everyone on the test-user list just does <b>Part A</b>.')
+      : H.linked ? guideState(true, 'Connected. Steps and workouts import automatically; tap <b>⟳ Sync</b> any time.')
+      : guideState(true, 'This copy is ready. Make sure the owner added your Google account as a test user, then do <b>Part A</b>.')) + `
+    <h3>A · Connect your Google account (everyone)</h3>
+    <ol class="steps">
+      <li>Tap <b>Ask for access</b> (Journal → Settings → Google Health) to send the owner your Gmail. They add it as a <b>test user</b> (Part B, step 4). Without it, Google says “Access blocked”.</li>
+      <li>On your phone, install the <b>Google Health</b> app (or use a Fitbit / Pixel Watch) and let it sync once. On Android, turn on <b>Health Connect</b> so the phone’s own step count flows in. (Google Fit’s API shuts down at the end of 2026, so ARISE reads Google Health instead.)</li>
+      <li>In ARISE tap <b>Log → Train → Connect</b>, or <b>Journal → Settings → Google Health → Connect Google Health</b>.</li>
+      <li>Choose a <b>personal</b> Google account (work and school accounts aren’t supported). If Google says it hasn’t verified the app, tap <b>Continue</b>, then allow read access to activity and fitness data.</li>
+      <li>You land back in ARISE and today’s and yesterday’s steps and workouts import straight away. Later it syncs when you open the app, or tap <b>⟳ Sync</b>.</li>
+    </ol>
+    <p>Read-only: ARISE never changes your Google data and keeps what it imports on this device. Each workout is imported once; steps outside workouts count as walking, so don’t also log them by hand.</p>
+    <h3>B · One-time setup (app owner)</h3>
+    <ol class="steps">
+      <li>Open <b>console.cloud.google.com</b> → project picker → <b>New project</b> (for example “arise”).</li>
+      <li><b>APIs &amp; Services → Library</b>: search <b>Google Health API</b> → <b>Enable</b>.</li>
+      <li><b>Google Auth Platform → Branding</b>: app name ARISE, your support email, and home page ${urlRow(app)}</li>
+      <li><b>Audience</b>: user type <b>External</b>, publishing status <b>Testing</b>. Under <b>Test users</b>, add the Gmail address of everyone who will connect (up to 100).</li>
+      <li><b>Data Access → Add or remove scopes</b>: add ${urlRow(G.scope)}</li>
+      <li><b>Clients → Create client → Web application</b>.<br>Authorized JavaScript origin: ${urlRow(origin)}Authorized redirect URI (exactly this, with the trailing slash): ${urlRow(app)}</li>
+      <li>Copy the <b>Client ID</b> (it ends in <code>.apps.googleusercontent.com</code>) into <code>js/config.js</code> as <code>googleClientId</code>. No client secret is needed; the client ID is safe to publish.</li>
+      <li>Bump <code>VERSION</code> in <code>sw.js</code>, commit and push, then open ARISE twice so the update loads.</li>
+    </ol>${where}
+    <h3>If something goes wrong</h3>
+    <table><tbody>
+      <tr><td>Google says <code>redirect_uri_mismatch</code></td><td>The redirect URI in the Google client must match the app address exactly, trailing slash and capitals included.</td></tr>
+      <tr><td>“Access blocked” or “app has not completed verification”</td><td>Add that Google account under <b>Audience → Test users</b>.</td></tr>
+      <tr><td>Connected, but no steps arrive</td><td>Open the Google Health (or Fitbit) app on the phone so it syncs, then tap <b>⟳ Sync</b>.</td></tr>
+    </tbody></table>`;
+    sysWin({ cls: 'manual guide', title: 'Connect Google Health', ok: 'Got it', html: `<div class="manual-body">${html}</div>` });
   }
 
   function manual() {
@@ -1129,13 +1026,13 @@
       <h3>7 · Levels</h3>
       <p>XP to the next level = 60 × level<sup>1.25</sup>. Max level 100.</p>
       <h3>8 · Body metrics and goals</h3>
-      <p>Log weight, waist and resting heart rate from Log → Recover or Journal → Body. One check-in a week pays ${A.BODY_WEEKLY_REWARD} coins. Set a goal for any metric: reaching it pays ${A.METRICS.weight.goalReward} coins (weight) or ${A.METRICS.waist.goalReward} (waist, resting HR). Milestones on the way (2, 5 and 10 kg moved, half-way, a smaller waist, a calmer heart) grant titles. Body data never appears on friends’ screens.</p>
+      <p>Log weight, waist and resting heart rate from Log → Recover or Journal → Body. One check-in a week pays ${A.BODY_WEEKLY_REWARD} coins. Set a goal for any metric: reaching it pays ${A.METRICS.weight.goalReward} coins (weight) or ${A.METRICS.waist.goalReward} (waist, resting HR). Milestones on the way (2, 5 and 10 kg moved, half-way, a smaller waist, a calmer heart) grant titles. Body data stays on this device (and in your GitHub backup, if connected).</p>
       <h3>9 · Google Health</h3>
       <p>If this copy has it set up, connect Google Health (Log → Train) to import today’s and yesterday’s steps and workouts from your phone, Fitbit or Pixel Watch. Workouts get their intensity from your average heart rate; steps outside workouts count as walking. Entries are marked “Google Health”. Step-by-step setup: Journal → Settings → Google Health → How to connect.</p>
-      <h3>10 · GitHub and friends</h3>
-      <p>Sign in with GitHub (Friends tab) to back up your progress, use several devices and add friends. Step-by-step setup: Journal → Settings → GitHub account → How to connect.</p>
+      <h3>10 · GitHub backup and Google Health</h3>
+      <p>Journal → Settings → <b>GitHub backup → Connect GitHub</b> saves your progress to a secret gist on your own GitHub account, a few seconds after every change. On a new phone, connect the same way (or tap <b>Restore from GitHub</b> on the first screen) to get everything back. <b>Google Health → Connect</b> imports your steps and workouts automatically.</p>
       <h3>11 · Reminders</h3>
-      <p>Turn them on in Journal → Settings: a streak warning if you haven’t trained by your chosen hour, a Daily Quest nudge, an alert when a friend passes you on the weekly leaderboard, and two repeating ones you can switch on and time yourself: drink water (every 30 min to 3 h until ${A.WATER_GOAL} glasses) and move (when nothing has been logged for that long), only between the hours you choose. Without a push server they work while ARISE is open; with one (set up by the app owner, see SETUP.md Part 3 in the repository) they arrive even when it is closed.</p></div>`,
+      <p>Turn them on in Journal → Settings: a streak warning if you haven’t trained by your chosen hour, a Daily Quest nudge, and two repeating ones you can switch on and time yourself: drink water (every 30 min to 3 h until ${A.WATER_GOAL} glasses) and move (when nothing has been logged for that long), only between the hours you choose. They come while ARISE is open or was used recently; a fully closed app can’t send them.</p></div>`,
     });
   }
 
@@ -1160,24 +1057,22 @@
   function renderObGh() {
     const el = $('#ob-gh');
     if (!el) return;
-    if (!C.configured) { el.innerHTML = ''; return; }
-    if (C.status === 'signedIn') {
-      el.innerHTML = `<p class="good-t">✔ Linked with GitHub as @${esc(C.user.login)}${C.sync.state === 'syncing' ? ' · checking for a cloud save…' : '. No cloud save yet, so create your Player below.'}</p>`;
+    if (C.status === 'connected') {
+      el.innerHTML = C.sync.state === 'syncing' ? `<p class="muted">${GH} Looking for your progress on GitHub…</p>`
+        : `<p class="good-t">✔ Connected as @${esc(C.user.login)}. No saved progress on GitHub yet, so create your Player below.</p>`;
       const n = $('#ob-root input[name="name"]');
       if (n && !n.value) n.value = C.user.name || C.user.login;
-    } else if (C.status === 'loading') el.innerHTML = '<p class="muted">Connecting…</p>';
-    else el.innerHTML = `<button class="btn gh block" data-a="ghSignIn">${GH} Continue with GitHub</button>
-      <p class="muted small center">Restores your progress if you’ve played before. Or start offline below.</p><div class="or"><span>or play offline</span></div>`;
+    } else el.innerHTML = `<button class="btn gh block" data-a="ghSignIn">${GH} Restore from GitHub</button>
+      <p class="muted small center">Played before? Get your progress back. New here? Start below.</p><div class="or"><span>or start fresh</span></div>`;
   }
 
   /* ----- not switched on yet, and asking the owner ----- */
-  // Shown when someone taps Connect before the owner has done the one-time setup.
-  function notReady(kind) {
-    const what = kind === 'google' ? 'Google Health' : 'GitHub sign-in';
-    sysWin({ tag: 'not-ready', big: kind === 'google' ? '♥' : '◈', title: `${what} isn’t switched on yet`,
+  // Shown when someone taps Connect Google Health before the owner has done the one-time setup.
+  function notReady() {
+    sysWin({ tag: 'not-ready', big: '♥', title: 'Google Health isn’t switched on yet',
       html: `<p>The app owner turns it on once. Send them a quick request, then tap Connect again after they reply.</p>
-        <button class="btn primary block" data-a="askOwner" data-id="setup-${kind}">📨 Ask the owner</button>
-        <button class="btn ghost block" data-a="ownerGuide" data-id="${kind}">I’m the owner: setup steps</button>`,
+        <button class="btn primary block" data-a="askOwner" data-id="setup-google">📨 Ask the owner</button>
+        <button class="btn ghost block" data-a="ownerGuide">I’m the owner: setup steps</button>`,
       ok: 'Later', okCls: 'ghost' });
   }
   // Google only lets in accounts the owner has added as test users.
@@ -1208,13 +1103,11 @@
     UI.sheet = null; renderSheet();
     render();
     window.scrollTo(0, 0);
-    if (UI.tab === 'friends') C.maybeRefresh();
   };
   H.logTab = el => { UI.logTab = el.dataset.id; render(); };
   H.cat = el => { UI.cat = el.dataset.id; render(); };
   H.shopTab = el => { UI.shopTab = el.dataset.id; render(); };
   H.jTab = el => { UI.jTab = el.dataset.id; render(); window.scrollTo(0, 0); };
-  H.fsort = el => { UI.friendSort = el.dataset.id; render(); };
   H.closeSheet = () => closeSheet();
   H.openAct = el => {
     const id = el.dataset.id, last = UI.lastAct[id] || {};
@@ -1289,9 +1182,18 @@
     render();
   };
   // cloud
-  H.ghSignIn = async () => { if (!C.configured) return notReady('github'); const r = await C.signIn(); if (!r.ok) toast(r.msg, 'bad'); };
+  H.ghSignIn = () => connectGitHub();
+  H.ghConnectGo = async el => {
+    const inp = $('#gh-token');
+    el.disabled = true; el.textContent = 'Connecting…';
+    const r = await C.connect(inp ? inp.value : '');
+    if (!r.ok) { el.disabled = false; el.textContent = 'Connect'; toast(r.msg, 'bad'); return; }
+    nextWin(); Sfx.play('quest');
+    toast(`${C.user ? `@${C.user.login}: ` : ''}GitHub connected`, 'good');
+    render();
+  };
   H.askGoogle = () => askGoogle();
-  H.ownerGuide = el => { nextWin(); connectGuide(el.dataset.id); };
+  H.ownerGuide = () => { nextWin(); connectGuide(); };
   H.askOwner = el => {
     const id = el.dataset.id, app = appLinks().app, who = S().profile.name || 'an ARISE player';
     let subject, text;
@@ -1301,26 +1203,17 @@
       subject = 'ARISE: please let me connect Google Health';
       text = `Hi! It's ${who}. Please add my Google account ${mail} as a test user for ARISE so I can connect Google Health.\n\nGoogle Cloud console → Google Auth Platform → Audience → Test users → Add users.\n\n${app}`;
     } else {
-      const google = id === 'setup-google', what = google ? 'Google Health import' : 'GitHub sign-in and friends';
-      subject = `ARISE: please switch on ${what}`;
-      text = `Hi! It's ${who}. Can you switch on ${what} in ARISE? It needs your one-time setup: open ARISE → Journal → Settings → ${google ? 'Google Health' : 'GitHub account'} → How to connect → Part B.\n\n${app}`;
+      subject = 'ARISE: please switch on Google Health import';
+      text = `Hi! It's ${who}. Can you switch on the Google Health import in ARISE? It needs your one-time setup: open ARISE → Journal → Settings → Google Health → How to connect → Part B.\n\n${app}`;
     }
     nextWin();
     sendToOwner(subject, text);
   };
-  H.ghSignOut = async () => { if (confirm('Sign out of GitHub on this device? Your progress stays on this device.')) await C.signOut(); };
-  H.syncNow = () => C.pushNow();
+  H.ghSignOut = async () => { if (confirm('Disconnect GitHub on this device? Your progress stays here, and the backup stays on GitHub.')) { await C.disconnect(); toast('GitHub disconnected'); render(); } };
+  H.syncNow = () => C.syncNow();
   H.resolve = el => {
     const pick = el.dataset.id;
-    if (confirm(pick === 'cloud' ? 'Replace this device’s progress with the cloud save?' : 'Overwrite the cloud save with this device’s progress?')) C.resolveConflict(pick);
-  };
-  H.refreshF = () => C.refreshFriends();
-  H.openFriend = el => { UI.sheet = { type: 'friend', id: el.dataset.id }; renderSheet(); };
-  H.acceptF = async el => { const r = await C.accept(+el.dataset.id); if (!r.ok) toast(r.msg, 'bad'); else { toast('Friend added!', 'good'); Sfx.play('quest'); } };
-  H.removeF = async el => {
-    if (!confirm('Remove this friend or request?')) return;
-    const r = await C.remove(+el.dataset.id);
-    if (!r.ok) toast(r.msg, 'bad'); else closeSheet();
+    if (confirm(pick === 'cloud' ? 'Replace this device’s progress with the GitHub save?' : 'Overwrite the GitHub save with this device’s progress?')) C.resolveConflict(pick);
   };
   H.goBody = () => { UI.tab = 'journal'; UI.jTab = 'body'; UI.sheet = null; renderSheet(); render(); window.scrollTo(0, 0); };
   H.openBody = () => {
@@ -1334,7 +1227,7 @@
   H.openGoal = el => { const m = el.dataset.id, g = S().goals[m]; UI.sheet = { type: 'goal', m, target: g && !g.done ? g.target : '' }; renderSheet(); };
   H.clearGoal = el => { if (confirm('Remove this goal?')) { E.clearGoal(el.dataset.id); closeSheet(); toast('Goal removed'); } };
   H.delBody = el => { if (confirm('Delete this check-in? Rewards already paid are kept.')) E.deleteBody(el.dataset.id); };
-  H.ghConnect = () => (A.health.configured ? A.health.connect(false) : notReady('google'));
+  H.ghConnect = () => (A.health.configured ? A.health.connect(false) : notReady());
   H.ghSync = () => A.health.sync({ interactive: true });
   H.ghDisconnect = async () => { if (confirm('Disconnect Google Health? Entries already imported stay.')) { await A.health.disconnect(); toast('Google Health disconnected'); } };
   H.remOn = async el => {
@@ -1344,18 +1237,12 @@
   };
   H.remOff = async () => { await A.reminders.disable(); toast('Reminders are off'); };
   H.remTest = async () => { if (!(await A.reminders.test())) toast('Could not show a notification. Check your browser settings.', 'bad'); };
-  H.guide = el => connectGuide(el.dataset.id);
+  H.guide = () => connectGuide();
   H.copyText = async el => {
     const t = el.dataset.t;
     try { await navigator.clipboard.writeText(t); toast('Copied', 'good'); }
     catch (e) { prompt('Copy this:', t); }
   };
-  H.copyInvite = async () => {
-    const link = C.inviteLink();
-    try { await navigator.clipboard.writeText(link); toast('Invite link copied', 'good'); }
-    catch (e) { prompt('Copy your invite link:', link); }
-  };
-
   const FORMS = {};
   FORMS.onboard = f => {
     const fd = new FormData(f);
@@ -1363,7 +1250,7 @@
     $('#ob-root').innerHTML = '';
     Sfx.play('level');
     sysWin({ title: `Welcome, ${S().profile.name}`, big: '✦', body: 'Daily Quests have been issued and a Rift has opened. Tap + to log your first activity. Train, eat clean, and ascend.' });
-    if (C.status === 'signedIn') C.pushNow();
+    if (C.status === 'connected') C.pushNow();
     render();
   };
   FORMS.settings = f => {
@@ -1383,17 +1270,6 @@
     if (!r.ok) { toast(r.msg, 'bad'); return; }
     closeSheet(); Sfx.play('quest'); toast(`${A.METRICS[m].name} goal set`, 'good');
   };
-  FORMS.addFriend = async f => {
-    const login = new FormData(f).get('login');
-    UI.friendDraft = login;
-    const btn = $('button[type="submit"]', f);
-    if (btn) btn.disabled = true;
-    const r = await C.sendRequest(login);
-    UI.friendMsg = r;
-    if (r.ok) { UI.friendDraft = ''; C.clearPendingAdd(); Sfx.play('quest'); }
-    render();
-  };
-
   /* ================= global listeners ================= */
   document.addEventListener('click', e => {
     const el = e.target.closest('[data-a]');
@@ -1495,12 +1371,12 @@
   C.on(() => {
     updateChrome();
     if (!S().profile.onboarded) { renderObGh(); return; }
-    if (UI.tab === 'friends' || (UI.tab === 'journal' && UI.jTab === 'settings')) scheduleRender();
-    if (UI.sheet && UI.sheet.type === 'friend') renderSheet();
-    if (C.conflict && UI.tab !== 'friends' && !UI.conflictShown) {
+    if (UI.tab === 'journal' && UI.jTab === 'settings') scheduleRender();
+    if (!C.conflict) UI.conflictShown = false;
+    else if (!UI.conflictShown) {
       UI.conflictShown = true;
-      sysWin({ title: 'Two saves found', body: 'Your cloud backup and this device both have progress. Open the Friends tab to choose which one to keep.', ok: 'Choose now' });
-      UI.tab = 'friends'; scheduleRender();
+      sysWin({ title: 'Two saves found', body: 'GitHub and this device both have progress the other doesn’t. Choose which one to keep in Journal → Settings.', ok: 'Choose now' });
+      UI.tab = 'journal'; UI.jTab = 'settings'; scheduleRender();
     }
   });
 
@@ -1519,8 +1395,7 @@
   const Rm = A.reminders;
   Rm.onInApp = m => {
     const plain = t => t.replace(/^\S+\s/, ''); // the window shows the emoji large instead
-    if (m.tag === 'arise-friend') toast(m.title, 'gold');
-    else if (m.tag === 'arise-water') sysWin({ tag: m.tag, big: '💧', title: plain(m.title), html: `<p>${esc(m.body)}</p><button class="btn primary block" data-a="drinkWin">💧 I drank a glass</button>`, ok: 'Later', okCls: 'ghost' });
+    if (m.tag === 'arise-water') sysWin({ tag: m.tag, big: '💧', title: plain(m.title), html: `<p>${esc(m.body)}</p><button class="btn primary block" data-a="drinkWin">💧 I drank a glass</button>`, ok: 'Later', okCls: 'ghost' });
     else if (m.tag === 'arise-move') sysWin({ tag: m.tag, big: '🚶', title: plain(m.title), html: `<p>${esc(m.body)}</p><button class="btn primary block" data-a="moveWin">Log a walk</button>`, ok: 'Later', okCls: 'ghost' });
     else sysWin({ tag: m.tag, title: m.title, body: m.body, big: '🔔' });
   };
