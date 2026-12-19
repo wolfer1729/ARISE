@@ -5,7 +5,7 @@ A leveling-system RPG for real life. Every workout, sport or walk earns **coins 
 - **100% offline on your device.** It's an installable PWA: no build step, no server, no tracking. Your save lives in the browser's local storage.
 - **Optional GitHub login** for cloud backup, multi-device sync and **friends with leaderboards** (free Supabase backend). Step-by-step setup guides for GitHub and Google Health are built into the app: **Journal → Settings → How to connect** (full details in [SETUP.md](SETUP.md)).
 - **Hosted from git.** Push to GitHub and turn on GitHub Pages. That's the whole deployment.
-- **Arcane "System window" interface:** ornate frames with rune sigils, gem crests and a turning rune circle, plus an animated background, all tinted by your aura colour.
+- **System window interface:** angular gunmetal frames with raised tabs, vents and a glowing channel, a turning rune circle behind pop-ups and an animated background, all tinted by your aura colour.
 
 ## Features
 
@@ -80,7 +80,7 @@ js/cloud.js           Optional GitHub login, cloud sync, friends (Supabase)
 js/reminders.js       Reminders: local timers + optional Web Push subscription
 js/health.js          Optional Google Health import (steps and workouts)
 js/fx.js              Animated background (light motes, light shafts, HUD ring)
-js/frames.js          Ornate window frames (SVG border art, crests, rune circle) tinted per aura
+js/frames.js          Steel window frames (SVG border art, edge pieces, rune circle) tinted per aura
 js/config.js          Cloud settings (leave empty for offline-only)
 js/ui.js              Screens, sheets, charts, system windows, sound
 sw.js                 Service worker: offline cache, push notifications

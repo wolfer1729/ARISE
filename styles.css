@@ -115,23 +115,21 @@ a { color: var(--c1); }
 .dot { position: absolute; top: 8px; right: calc(50% - 18px); width: 8px; height: 8px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 8px var(--bad); }
 
 /* ---------- panels ---------- */
-/* Arcane window: an ornate SVG frame (js/frames.js) drawn as a 9-slice border-image — double line,
-   concave corners holding rune sigils, studs on the band — with a gem crest on the top line,
-   a clasp on the bottom line and a light that runs along the top edge.
-   Geometry: the art's 64-unit corners render at 36px with a 6px outset, so the outer line sits
-   ~2px inside the border box and the inner line ~9px inside. Pseudo-elements are placed from the
-   padding box, hence the border widths in their offsets. */
+/* Steel window: an angular gunmetal SVG frame (js/frames.js) drawn as a 9-slice border-image, with
+   raised tabs and vents placed along the edges, and a light that runs along the glowing channel.
+   Geometry: the art's 100-unit corners render at 50px with a 6px outset, so the outer rail sits
+   ~1px inside the border box (raised tabs reach 8px outside it) and the window edge 11px inside.
+   Pseudo-elements are placed from the padding box, hence the border widths in their offsets. */
 .panel {
   position: relative; margin: 26px 0; padding: 8px 6px 6px;
   border: solid transparent; border-width: 12px 10px;
-  border-image: var(--frame) 64 fill / 36px / 6px stretch;
+  border-image: var(--frame) 100 fill / 50px / 6px stretch;
 }
-.panel::before { /* crest + clasp */
-  content: ''; position: absolute; top: -22px; bottom: -17px; left: -18px; right: -18px; z-index: 2; pointer-events: none;
-  background: var(--crest) 50% 0 / 150px 24px no-repeat, var(--pend) 50% 100% / 80px 14px no-repeat,
-    var(--side) left 1.9px top 50% / 16px 48px no-repeat, var(--side) right 1.9px top 50% / 16px 48px no-repeat;
+.panel::before { /* tabs and vents: a box exactly over the frame art */
+  content: ''; position: absolute; inset: -18px -16px; z-index: 2; pointer-events: none;
+  background: var(--pieces);
 }
-.panel::after { /* aura light falling from the crest, breathing slowly (opacity only: cheap to animate) */
+.panel::after { /* aura light on the top and bottom of the window, breathing slowly (opacity only: cheap to animate) */
   content: ''; position: absolute; inset: -3px -1px; pointer-events: none;
   background:
     radial-gradient(55% 34% at 50% 0%, color-mix(in srgb, var(--c1) 14%, transparent), transparent 80%),
@@ -141,8 +139,9 @@ a { color: var(--c1); }
 .panel:nth-child(2n)::after { animation-delay: -2s; }
 .panel:nth-child(3n)::after { animation-delay: -4s; }
 @keyframes breathe { 50% { opacity: .45; } }
-.warn-panel { --frame: var(--frame-warn); --crest: var(--crest-warn); --pend: var(--pend-warn); --side: var(--side-warn); }
-.fx-sweep { position: absolute; top: -10.9px; left: 6px; right: 6px; height: 1.6px; overflow: hidden; pointer-events: none; z-index: 1; }
+.warn-panel { --frame: var(--frame-warn); --pieces: var(--pieces-warn); }
+/* runs along the top of the glowing channel (14.9px into the art), clear of the corner cuts */
+.fx-sweep { position: absolute; top: -3.6px; left: 28px; right: 28px; height: 1.6px; overflow: hidden; pointer-events: none; z-index: 1; }
 .fx-sweep::before {
   content: ''; position: absolute; top: 0; left: 0; width: 34%; height: 1px;
   background: linear-gradient(90deg, transparent, #fff, transparent); box-shadow: 0 0 10px var(--c1), 0 0 4px #fff;
@@ -508,8 +507,8 @@ small .gh-i { width: 12px; height: 12px; vertical-align: -1px; }
 .sheet {
   position: relative; width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; overscroll-behavior: contain;
   padding: 8px 8px calc(18px + env(safe-area-inset-bottom));
-  border: solid transparent; border-width: 14px 10px 0;
-  border-image: var(--frame) 64 fill / 36px 36px 0 / 0 stretch; /* open at the bottom: the sheet rises from the screen edge */
+  border: solid transparent; border-width: 14px 14px 0;
+  border-image: var(--frame) 100 fill / 50px 50px 0 / 0 stretch; /* open at the bottom: the sheet rises from the screen edge */
   background: radial-gradient(100% 40% at 50% 0%, color-mix(in srgb, var(--c1) 12%, transparent), transparent 70%) padding-box;
   box-shadow: 0 -10px 40px rgba(0, 0, 0, .5);
   animation: up .25s cubic-bezier(.2, .9, .3, 1.1); outline: none;
@@ -543,15 +542,14 @@ input[type="range"] { width: 100%; accent-color: var(--c1); height: 28px; }
 .syswin {
   position: relative; isolation: isolate; width: 100%; max-width: 420px; padding: 14px 12px 10px; text-align: left;
   border: solid transparent; border-width: 16px 12px;
-  border-image: var(--frame) 64 fill / 40px / 6px stretch;
+  border-image: var(--frame) 100 fill / 50px / 6px stretch;
   box-shadow: 0 0 60px color-mix(in srgb, var(--c1) 16%, transparent);
   animation: holoOpen .55s cubic-bezier(.2, .8, .2, 1) both;
 }
-/* crest + clasp, as on panels; the outer line sits 2.75px inside the border box */
+/* tabs, vents and lights, as on panels but on every side: a box exactly over the frame art */
 .syswin::before {
-  content: ''; position: absolute; top: -27.75px; bottom: -21.75px; left: -20px; right: -20px; z-index: 2; pointer-events: none;
-  background: var(--crest) 50% 0 / 180px 29px no-repeat, var(--pend) 50% 100% / 96px 17px no-repeat,
-    var(--side) left 1.75px top 50% / 18px 54px no-repeat, var(--side) right 1.75px top 50% / 18px 54px no-repeat;
+  content: ''; position: absolute; inset: -22px -18px; z-index: 2; pointer-events: none;
+  background: var(--pieces-win);
 }
 @keyframes holoOpen {
   0% { transform: scale(.55, .01); opacity: 0; filter: brightness(3); }
