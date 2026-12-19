@@ -87,7 +87,7 @@ sw.js                 Service worker: offline cache, push notifications
 manifest.webmanifest  Install-as-app metadata
 icons/                PNG app icons, maskable icon and notification badge
 vendor/supabase.js    Supabase client 2.120.1 (bundled so nothing loads from a CDN)
-fonts/                Rajdhani + Inter (OFL), bundled for offline use
+fonts/                New Rocker (headings) + Rajdhani + Inter (OFL), bundled for offline use
 supabase/schema.sql   Database tables + row-level security for the cloud features
 supabase/functions/reminders/   Edge Function that sends push reminders (logic.ts holds the rules)
 supabase/reminders.sql          Cron job that runs it every 30 minutes

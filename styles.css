@@ -1,4 +1,6 @@
 /* ARISE — "System window" theme. Mobile-first, dark only. */
+/* New Rocker has one weight; declaring it for the whole weight range stops browsers faking a bold */
+@font-face { font-family: 'New Rocker'; font-weight: 400 900; font-display: swap; src: url(fonts/new-rocker-400.woff2) format('woff2'); }
 @font-face { font-family: 'Rajdhani'; font-weight: 500; font-display: swap; src: url(fonts/rajdhani-500.woff2) format('woff2'); }
 @font-face { font-family: 'Rajdhani'; font-weight: 600; font-display: swap; src: url(fonts/rajdhani-600.woff2) format('woff2'); }
 @font-face { font-family: 'Rajdhani'; font-weight: 700; font-display: swap; src: url(fonts/rajdhani-700.woff2) format('woff2'); }
@@ -26,7 +28,7 @@
   --warn: #ffb547;
   --gold: #ffd166;
   --glow: color-mix(in srgb, var(--c1) 35%, transparent);
-  --head: 'Rajdhani', 'Segoe UI', system-ui, sans-serif;
+  --head: 'New Rocker', 'Rajdhani', 'Segoe UI', system-ui, sans-serif; /* Rajdhani fills in symbols New Rocker lacks */
   --body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --r: 12px;
   --tabh: 68px;
