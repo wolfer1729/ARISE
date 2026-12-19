@@ -1,5 +1,5 @@
 /* ARISE service worker: offline app shell. Bump VERSION when files change. */
-const VERSION = 'arise-v9';
+const VERSION = 'arise-v10';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/badge-72.png',

@@ -470,8 +470,7 @@
     if (!C.configured) {
       return panel('Friends & GitHub', `<p>Link your account with <b>GitHub</b> to back up your progress, play on several devices, and compete with friends.</p>
         <ul class="ticks"><li>Add friends by GitHub username or invite link</li><li>Leaderboards: level, weekly minutes, streak, power</li><li>See each friend’s class, rank, stats and recent training</li></ul>
-        <p class="muted small">Cloud features aren’t switched on for this copy of the app yet. The owner sets up a free Supabase project once (about 10 minutes). Everything else works offline right now.</p>
-        <button class="btn primary block" data-a="guide" data-id="github">How to connect GitHub</button>`);
+        <button class="btn gh block" data-a="ghSignIn">${GH} Continue with GitHub</button>`);
     }
     if (C.status === 'loading') return panel('Friends', '<p class="muted">Connecting to the cloud…</p>');
     if (C.status !== 'signedIn') {
@@ -586,10 +585,9 @@
         <label class="check"><input type="checkbox" name="sound" ${s.profile.sound ? 'checked' : ''}> Sound effects</label>
         <button class="btn primary" type="submit">Save</button></form>`);
       const ghGuide = '<button class="btn ghost" data-a="guide" data-id="github">How to connect</button>';
-      h += panel('GitHub account', C.configured
-        ? (C.status === 'signedIn' ? `<p>${GH} Linked as <b>@${esc(C.user.login)}</b>. Progress syncs automatically.</p><div class="row-btns wrap"><button class="btn ghost" data-a="tab" data-id="friends">Open Friends</button>${ghGuide}</div>`
-          : `<p>Not linked. Sign in to back up your progress and add friends.</p><div class="row-btns wrap"><button class="btn gh" data-a="ghSignIn">${GH} Continue with GitHub</button>${ghGuide}</div>`)
-        : `<p class="muted small">GitHub login, cloud backup and friends are off for this copy: the owner hasn’t connected a Supabase project yet. All data lives on this device. The guide shows the owner’s one-time setup and what everyone does after.</p><div class="row-btns wrap">${ghGuide.replace('ghost', 'primary')}</div>`);
+      h += panel('GitHub account', C.configured && C.status === 'signedIn'
+        ? `<p>${GH} Linked as <b>@${esc(C.user.login)}</b>. Progress syncs automatically.</p><div class="row-btns wrap"><button class="btn ghost" data-a="tab" data-id="friends">Open Friends</button>${ghGuide}</div>`
+        : `<p>Not linked. Sign in to back up your progress and add friends.</p><div class="row-btns wrap"><button class="btn gh" data-a="ghSignIn">${GH} Continue with GitHub</button>${ghGuide}</div>`);
       h += healthPanel();
       h += remindersPanel();
       h += panel('Your data', `<p class="muted small">${E.storageOk ? 'Saved on this device.' : '⚠ This browser is blocking storage. Progress will be lost when you close the tab. Export often.'} ${s.log.length} log entries.</p>
@@ -771,8 +769,7 @@
   const GH_I = '<span class="gh-health" aria-hidden="true">♥</span>';
   function healthStrip() {
     const G = A.health, H = S().health;
-    if (!G.configured) return '';
-    if (!H.linked) return `<div class="sync-strip"><div>${GH_I}<b>Google Health</b><small>Import steps and workouts from your phone, Fitbit or Pixel Watch automatically.</small></div>
+    if (!G.configured || !H.linked) return `<div class="sync-strip"><div>${GH_I}<b>Google Health</b><small>Import steps and workouts from your phone, Fitbit or Pixel Watch automatically.</small></div>
       <button class="btn sm primary" data-a="ghConnect">Connect</button></div>`;
     return `<div class="sync-strip"><div>${GH_I}<b>Google Health</b><small>${G.busy ? 'Syncing…' : H.lastSync ? `Synced ${ago(H.lastSync)}` : 'Not synced yet'}${G.error ? ` · <span class="bad-t">${esc(G.error)}</span>` : ''}</small></div>
       <button class="btn sm ghost" data-a="ghSync" ${G.busy ? 'disabled' : ''}>⟳ Sync</button></div>`;
@@ -780,12 +777,12 @@
   function healthPanel() {
     const G = A.health, H = S().health;
     const guide = cls => `<button class="btn ${cls}" data-a="guide" data-id="google">How to connect</button>`;
-    if (!G.configured) return panel('Google Health', `<p class="muted small">Automatic step and workout import is off for this copy: the owner hasn’t added a Google Cloud client ID yet. The guide shows the owner’s one-time setup and what everyone does after.</p><div class="row-btns wrap">${guide('primary')}</div>`);
     const body = H.linked
       ? `<p class="small">${GH_I} Connected. ${H.lastSync ? `Last sync ${ago(H.lastSync)}.` : ''} ARISE syncs when you open it while Google’s sign-in is fresh (about an hour); after that, tap Sync and Google signs you straight back in.</p>
          <div class="row-btns wrap"><button class="btn ghost" data-a="ghSync" ${G.busy ? 'disabled' : ''}>⟳ Sync now</button><button class="btn ghost" data-a="ghDisconnect">Disconnect</button>${guide('ghost')}</div>`
       : `<p class="small">Import today’s and yesterday’s steps and workouts from Google Health: your phone’s steps (through the Google Health app and Health Connect), Fitbit and Pixel Watch.</p>
-         <div class="row-btns wrap"><button class="btn primary" data-a="ghConnect">Connect Google Health</button>${guide('ghost')}</div>`;
+         <div class="row-btns wrap"><button class="btn primary" data-a="ghConnect">Connect Google Health</button>${G.configured ? '<button class="btn ghost" data-a="askGoogle">Ask for access</button>' : ''}${guide('ghost')}</div>
+         ${G.configured ? '<p class="muted small">Google says “Access blocked”? Tap <b>Ask for access</b> and the owner adds your Gmail.</p>' : ''}`;
     return panel('Google Health', body + '<p class="muted small">Read-only access to activity data. Steps count as walking outside your workouts; each workout is imported once with its intensity taken from your average heart rate. Don’t also log the same steps by hand.</p>');
   }
 
@@ -1043,7 +1040,7 @@
         : guideState(true, 'This copy is ready. Make sure the owner added your Google account as a test user, then do <b>Part A</b>.')) + `
       <h3>A · Connect your Google account (everyone)</h3>
       <ol class="steps">
-        <li>Ask the app owner to add your Gmail address as a <b>test user</b> (Part B, step 4). Without it, Google says “Access blocked”.</li>
+        <li>Tap <b>Ask for access</b> (Journal → Settings → Google Health) to send the owner your Gmail. They add it as a <b>test user</b> (Part B, step 4). Without it, Google says “Access blocked”.</li>
         <li>On your phone, install the <b>Google Health</b> app (or use a Fitbit / Pixel Watch) and let it sync once. On Android, turn on <b>Health Connect</b> so the phone’s own step count flows in. (Google Fit’s API shuts down at the end of 2026, so ARISE reads Google Health instead.)</li>
         <li>In ARISE tap <b>Log → Train → Connect</b>, or <b>Journal → Settings → Google Health → Connect Google Health</b>.</li>
         <li>Choose a <b>personal</b> Google account (work and school accounts aren’t supported). If Google says it hasn’t verified the app, tap <b>Continue</b>, then allow read access to activity and fitness data.</li>
@@ -1173,6 +1170,37 @@
       <p class="muted small center">Restores your progress if you’ve played before. Or start offline below.</p><div class="or"><span>or play offline</span></div>`;
   }
 
+  /* ----- not switched on yet, and asking the owner ----- */
+  // Shown when someone taps Connect before the owner has done the one-time setup.
+  function notReady(kind) {
+    const what = kind === 'google' ? 'Google Health' : 'GitHub sign-in';
+    sysWin({ tag: 'not-ready', big: kind === 'google' ? '♥' : '◈', title: `${what} isn’t switched on yet`,
+      html: `<p>The app owner turns it on once. Send them a quick request, then tap Connect again after they reply.</p>
+        <button class="btn primary block" data-a="askOwner" data-id="setup-${kind}">📨 Ask the owner</button>
+        <button class="btn ghost block" data-a="ownerGuide" data-id="${kind}">I’m the owner: setup steps</button>`,
+      ok: 'Later', okCls: 'ghost' });
+  }
+  // Google only lets in accounts the owner has added as test users.
+  function askGoogle() {
+    sysWin({ tag: 'ask-google', big: '♥', title: 'Ask for Google access',
+      html: `<p>Google only lets in accounts the owner has approved. Pick or type the Gmail you connect with, then send the request.</p>
+        <input id="ask-gmail" class="ask-mail" type="email" inputmode="email" autocomplete="email" placeholder="you@gmail.com" aria-label="Your Gmail address">
+        <button class="btn primary block" data-a="askOwner" data-id="google-access">📨 Send request</button>`,
+      ok: 'Cancel', okCls: 'ghost' });
+    setTimeout(() => { const i = $('#ask-gmail'); if (i) i.focus(); }, 80);
+  }
+  // Opens a ready-made message: by email when the owner set ownerEmail, otherwise the share menu.
+  async function sendToOwner(subject, text) {
+    const to = ((window.ARISE_CONFIG || {}).ownerEmail || '').trim();
+    const mail = `mailto:${/^[^\s@?&]+@[^\s@?&]+$/.test(to) ? to : ''}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+    if (!to && navigator.share) {
+      try { await navigator.share({ title: subject, text }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(text); } catch (e) {}
+    location.href = mail;
+    toast('Opening your mail app. The message is copied too.', 'good');
+  }
+
   /* ================= actions ================= */
   const H = {};
   H.tab = el => {
@@ -1261,7 +1289,25 @@
     render();
   };
   // cloud
-  H.ghSignIn = async () => { const r = await C.signIn(); if (!r.ok) toast(r.msg, 'bad'); };
+  H.ghSignIn = async () => { if (!C.configured) return notReady('github'); const r = await C.signIn(); if (!r.ok) toast(r.msg, 'bad'); };
+  H.askGoogle = () => askGoogle();
+  H.ownerGuide = el => { nextWin(); connectGuide(el.dataset.id); };
+  H.askOwner = el => {
+    const id = el.dataset.id, app = appLinks().app, who = S().profile.name || 'an ARISE player';
+    let subject, text;
+    if (id === 'google-access') {
+      const mail = (($('#ask-gmail') || {}).value || '').trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) { toast('Enter the Gmail address you use with Google', 'bad'); return; }
+      subject = 'ARISE: please let me connect Google Health';
+      text = `Hi! It's ${who}. Please add my Google account ${mail} as a test user for ARISE so I can connect Google Health.\n\nGoogle Cloud console → Google Auth Platform → Audience → Test users → Add users.\n\n${app}`;
+    } else {
+      const google = id === 'setup-google', what = google ? 'Google Health import' : 'GitHub sign-in and friends';
+      subject = `ARISE: please switch on ${what}`;
+      text = `Hi! It's ${who}. Can you switch on ${what} in ARISE? It needs your one-time setup: open ARISE → Journal → Settings → ${google ? 'Google Health' : 'GitHub account'} → How to connect → Part B.\n\n${app}`;
+    }
+    nextWin();
+    sendToOwner(subject, text);
+  };
   H.ghSignOut = async () => { if (confirm('Sign out of GitHub on this device? Your progress stays on this device.')) await C.signOut(); };
   H.syncNow = () => C.pushNow();
   H.resolve = el => {
@@ -1288,7 +1334,7 @@
   H.openGoal = el => { const m = el.dataset.id, g = S().goals[m]; UI.sheet = { type: 'goal', m, target: g && !g.done ? g.target : '' }; renderSheet(); };
   H.clearGoal = el => { if (confirm('Remove this goal?')) { E.clearGoal(el.dataset.id); closeSheet(); toast('Goal removed'); } };
   H.delBody = el => { if (confirm('Delete this check-in? Rewards already paid are kept.')) E.deleteBody(el.dataset.id); };
-  H.ghConnect = () => A.health.connect(false);
+  H.ghConnect = () => (A.health.configured ? A.health.connect(false) : notReady('google'));
   H.ghSync = () => A.health.sync({ interactive: true });
   H.ghDisconnect = async () => { if (confirm('Disconnect Google Health? Entries already imported stay.')) { await A.health.disconnect(); toast('Google Health disconnected'); } };
   H.remOn = async el => {
@@ -1482,6 +1528,7 @@
   const Gh = A.health;
   Gh.onChange = () => { if ((UI.tab === 'log' && UI.logTab === 'train') || (UI.tab === 'journal' && UI.jTab === 'settings')) scheduleRender(); };
   Gh.onResult = (r, opts) => {
+    if (r.denied) { askGoogle(); return; } // not on the owner's test-user list, or the user said no
     if (r.error) { toast(r.error, 'bad'); return; }
     const parts = [];
     if (r.steps > 0) parts.push(`${fmt(r.steps)} steps`);

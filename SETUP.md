@@ -159,6 +159,8 @@ Google classes all Health scopes as *restricted*. In Testing mode that's fine fo
 ### 4.4 Point the app at it
 Put the client ID in [`js/config.js`](js/config.js) as `googleClientId`, bump `VERSION` in `sw.js`, commit and push. The client ID is public by design.
 
+Friends ask for access from the app: **Settings → Google Health → Ask for access** sends you their Gmail in a ready-made message, and you add it under **Audience → Test users**. The message opens the phone's share menu. To have it go to you by email instead, set `ownerEmail` in `js/config.js`; that file is public, so anyone can read the address.
+
 ### 4.5 Use it
 - **Log → Train → Google Health → Connect**, or **Journal → Settings → Google Health**. Sign in with a *personal* Google account that is on the test-user list. Google Workspace accounts aren't supported by the API.
 - ARISE syncs right away, then again whenever you open it while Google's token is fresh (about an hour). After that, tap **⟳ Sync**: Google signs you straight back in without asking again.

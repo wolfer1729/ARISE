@@ -181,7 +181,7 @@
       const p = pending; pending = null;
       if (p.ok) G.sync({ interactive: true, first: p.first });
       else if (p.silent && /interaction_required|login_required|consent_required/.test(p.error || '')) G.connect(false); // needs the consent screen once
-      else if (G.onResult) G.onResult({ error: p.error === 'access_denied' ? 'Google Health access was not granted.' : `Google sign-in failed (${p.error}).` }, {});
+      else if (G.onResult) G.onResult({ error: p.error === 'access_denied' ? 'Google Health access was not granted.' : `Google sign-in failed (${p.error}).`, denied: p.error === 'access_denied' }, {});
       return;
     }
     G.auto();
