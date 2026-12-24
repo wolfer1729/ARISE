@@ -280,12 +280,11 @@ small .gh-i { width: 12px; height: 12px; vertical-align: -1px; }
 
 /* ---------- stats ---------- */
 .stats { display: grid; gap: 9px; }
-.stat { display: grid; grid-template-columns: 52px 38px 1fr auto auto; align-items: center; gap: 8px; }
+.stat { display: grid; grid-template-columns: 52px 38px 1fr auto; align-items: center; gap: 8px; }
 .sk { display: flex; align-items: center; gap: 6px; font: 700 14px var(--head); letter-spacing: .08em; }
 .sk i { width: 8px; height: 8px; border-radius: 2px; }
 .sv { font: 700 19px var(--head); text-align: right; font-variant-numeric: tabular-nums; color: #f1faff; text-shadow: 0 0 10px var(--glow); }
 .se { font-size: 11px; color: var(--text2); min-width: 78px; text-align: right; }
-.plus { width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, var(--good) 20%, transparent); color: var(--good); font: 700 18px/1 var(--head); border: 1px solid color-mix(in srgb, var(--good) 45%, transparent); }
 .hint { font-size: 13px; margin-top: 10px; }
 
 /* ---------- class ---------- */

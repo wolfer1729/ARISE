@@ -175,7 +175,7 @@ window.ARISE = window.ARISE || {};
   };
 
   // perks: coin/xp/crit/rift/junk are fractions; coinCat/xpCat per activity category;
-  // stats adds flat stat points; shield = weekly streak save; streakCap raises the streak bonus cap.
+  // stats adds flat stat points while equipped; shield = weekly streak save; streakCap raises the streak bonus cap.
   A.WEAPONS = [
     { id: 'w_training',  name: 'Training Blade',       icon: '🗡️', rarity: 'common',    rank: 0, price: 60,    atk: 5,   perks: {},                                   lore: 'Dull, chipped and honest. Every legend starts somewhere.' },
     { id: 'w_staff',     name: 'Oak Quarterstaff',     icon: '🪵', rarity: 'common',    rank: 0, price: 90,    atk: 6,   perks: { xpCat: { mind: .08 } },             lore: 'Favoured by wandering monks. Hums when you breathe slowly.' },
@@ -218,7 +218,6 @@ window.ARISE = window.ARISE || {};
     { id: 'c_freeze', name: 'Streak Freeze',      icon: '🧊', price: 200, usable: false, desc: 'Passive. Saves your streak automatically on one missed day.' },
     { id: 'c_cheat',  name: 'Cheat Meal Scroll',  icon: '📜', price: 40,  usable: true,  desc: 'Activate it before a planned treat to halve that junk item’s penalty.' },
     { id: 'c_bomb',   name: 'Rift Bomb',          icon: '💣', price: 250, usable: true,  desc: 'Deals 15% of the Rift boss’s max HP instantly.' },
-    { id: 'c_reset',  name: 'Tome of Rebirth',    icon: '📕', price: 300, usable: true,  desc: 'Refunds every stat point you have allocated.' },
   ];
 
   A.AURAS = [

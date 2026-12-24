@@ -10,7 +10,7 @@
 
   const UI = (A.ui = {
     tab: 'status', logTab: 'train', cat: 'all', shopTab: 'weapons', jTab: 'overview',
-    sheet: null, lastAct: {}, bodyM: 'weight', bodyRange: '90',
+    sheet: null, lastAct: {}, bodyM: 'weight', bodyRange: '90', statMoves: {}, statTimer: 0,
   });
 
   /* ================= sound & haptics ================= */
@@ -152,7 +152,7 @@
   const VIEWS = {};
 
   VIEWS.status = function () {
-    const s = S(), li = E.levelInfo(), d = E.derived(), cls = E.classInfo(), rank = E.rank(), pts = E.freePoints();
+    const s = S(), li = E.levelInfo(), d = E.derived(), cls = E.classInfo(), rank = E.rank();
     const today = E.day(U.dayKey());
     const xpPct = li.max ? 100 : (li.into / li.need) * 100;
     let h = `<section class="panel hero">${SWEEP}
@@ -183,16 +183,15 @@
     const maxStat = Math.max(40, ...A.STATS.map(k => d.stats[k]));
     h += panel('Stats', `<div class="stats">${A.STATS.map(k => {
       const info = A.STAT_INFO[k];
-      return `<div class="stat" data-tip="${esc(`${info.name}: grows from ${info.from}. Effect: ${info.effect}.`)}">
+      const next = E.statToNext(k);
+      return `<div class="stat" data-tip="${esc(`${info.name}: grows from ${info.from}. Effect: ${info.effect}. Next point after ${next < 1 ? 'a little' : fmt(Math.ceil(next))} more training.`)}">
         <span class="sk"><i style="background:${info.color}"></i>${k}</span>
         <b class="sv">${d.stats[k]}</b>
         ${bar((d.stats[k] / maxStat) * 100, 'thin', info.color)}
         <span class="se">${statEffect(k, d)}</span>
-        ${pts > 0 ? `<button class="plus" data-a="alloc" data-id="${k}" aria-label="Add a point to ${info.name}">+</button>` : ''}
       </div>`;
     }).join('')}</div>
-    ${pts > 0 ? `<p class="hint good-t">You have <b>${pts}</b> stat point${pts > 1 ? 's' : ''} to allocate. Tap + to boost a stat.</p>` : ''}`,
-    { right: pts > 0 ? `<span class="pill good">${pts} pts</span>` : '' });
+    <p class="hint">Stats grow on their own from what you log. Each activity trains the stats it shows when you log it; healthy meals and water build VIT, junk food drains it.</p>`);
 
     h += classPanel(cls);
     h += panel('Last 7 days', columnChart(weekPoints(k => E.day(k).min), { goal: E.moveGoal(), unit: 'min', label: 'Active minutes per day, last 7 days' }),
@@ -831,7 +830,10 @@
       <div><small>XP</small><b>+${fmt(c.xp)}${c.elixir ? ' 🧪' : ''}</b></div>
       <div><small>Rift damage</small><b>${c.dmg ? `⚔ ${fmt(c.dmg)}` : '—'}</b>${c.dmg ? `<small>${U.pct(c.crit)} crit for ×2</small>` : ''}</div>
       <div><small>Burned</small><b>${fmt(c.kcal)}<small> kcal</small></b></div></div>
-      <div class="pv-gains">${Object.keys(c.gains).map(k => `<span><i style="background:${A.STAT_INFO[k].color}"></i>${k} +${c.gains[k].toFixed(1)}</span>`).join('')}</div>
+      <div class="pv-gains">${Object.keys(c.gains).map(k => {
+        const up = E.trainedStat(k, c.gains[k]) - E.trainedStat(k);
+        return `<span><i style="background:${A.STAT_INFO[k].color}"></i>${k} +${c.gains[k].toFixed(1)} training${up > 0 ? ` <b class="good-t" title="${k} goes up by ${up}">▲ +${up}</b>` : ''}</span>`;
+      }).join('')}</div>
       ${c.reduced ? '<p class="warn-t small">⚠ Overtraining protection: you’ve already trained a lot today, so extra effort earns less (50%, then 20%).</p>' : ''}
       ${c.debt ? '<p class="bad-t small">☠ In debt: −20% XP until your coins are positive again.</p>' : ''}
       <details class="why"><summary>How is this calculated?</summary>
@@ -1016,7 +1018,7 @@
       <p><b>Penalty = kcal ÷ 12 × (0.5 + unhealthiness ÷ 10) × portion.</b> Roughly: you pay back what it takes to burn it off, scaled up by how unhealthy it is. Every extra junk item on the same day costs +20% more (binge penalty, up to +100%). Junk also heals the Rift boss (1.5× the penalty), drains VIT and breaks the daily Vow. You can go into debt (−20% XP until you recover).</p>
       <table><thead><tr><th>Food</th><th>kcal</th><th>Unhealthy</th><th>Coins</th></tr></thead><tbody>${ex}</tbody></table>
       <h3>3 · Stats</h3>
-      <p>Stats grow from what you actually do: STR (weights), AGI (sports), END (cardio), VIT (healthy meals, water, sleep), MND (yoga, meditation). Each level-up also gives 3 free points. Effects: STR → Rift damage, AGI → crit chance, END → bonus coins, VIT → junk-penalty resistance, MND → bonus XP.</p>
+      <p>Stats grow from what you actually do: STR (weights), AGI (sports), END (cardio), VIT (healthy meals, water, sleep), MND (yoga, meditation). They update by themselves every time you log something, with no points to hand out: each activity trains the stats it shows, and the first points of a stat come fastest. Effects: STR → Rift damage, AGI → crit chance, END → bonus coins, VIT → junk-penalty resistance, MND → bonus XP.</p>
       <h3>4 · Class</h3>
       <p>The System picks your class from your training mix (STR / AGI / END / MND): one dominant stat → Warrior, Rogue, Ranger or Monk; two close stats → a hybrid (Duelist, Vanguard, Scout…); everything even → Adventurer. Classes evolve at Lv 20 and Lv 50 and give bonus coins for matching training.</p>
       <h3>5 · Streak, quests and penalties</h3>
@@ -1140,7 +1142,6 @@
   H.sleep = el => E.setSleep(el.dataset.id === 'clear' ? null : +el.dataset.id);
   H.claim = el => { if (E.claimQuest(el.dataset.id)) { Sfx.play('quest'); buzz(25); } };
   H.rankup = () => E.claimRank();
-  H.alloc = el => { if (E.allocate(el.dataset.id)) Sfx.play('log'); };
   H.buy = el => {
     const r = E.buy(el.dataset.id);
     if (r.ok) {
@@ -1349,10 +1350,21 @@
     switch (evt.type) {
       case 'change': scheduleRender(); break;
       case 'toast': toast(evt.text, evt.tone); break;
+      case 'stats':
+        for (const k in evt.diff) UI.statMoves[k] = (UI.statMoves[k] || 0) + evt.diff[k];
+        clearTimeout(UI.statTimer);
+        UI.statTimer = setTimeout(() => {
+          const ups = A.STATS.filter(k => UI.statMoves[k] > 0), downs = A.STATS.filter(k => UI.statMoves[k] < 0), st = E.derived().stats;
+          const part = k => `${k} ${UI.statMoves[k] > 0 ? '+' : '−'}${Math.abs(UI.statMoves[k])} → ${st[k]}`;
+          if (ups.length) toast(`▲ ${ups.map(part).join(' · ')}`, 'good');
+          if (downs.length) toast(`▼ ${downs.map(part).join(' · ')}`, 'bad');
+          UI.statMoves = {};
+        }, 400);
+        break;
       case 'levelup':
         Sfx.play('level'); buzz([30, 40, 80]);
         sysWin({ cls: 'levelup', bigHTML: `<div class="lv-big"><small>LEVEL</small>${evt.to}</div>`, title: evt.to - evt.from > 1 ? `Level up ×${evt.to - evt.from}!` : 'Level up!',
-          body: `You reached level ${evt.to}. +${evt.points} stat points to allocate on the Status screen.` });
+          body: `You reached level ${evt.to}. Keep training: your stats grow with every activity you log.` });
         break;
       case 'rankup':
         Sfx.play('rank'); buzz([50, 50, 120]);

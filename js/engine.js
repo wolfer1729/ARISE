@@ -47,7 +47,6 @@
       xp: 0,
       rankIdx: 0,
       statXP: { STR: 0, AGI: 0, END: 0, VIT: 0, MND: 0 },
-      alloc: { STR: 0, AGI: 0, END: 0, VIT: 0, MND: 0 },
       owned: {},
       equip: { weapon: null, artifacts: [] },
       bag: {},
@@ -69,6 +68,20 @@
       health: { linked: false, lastSync: 0, done: {} }, // Google Health import: done = imported workout id -> day
     };
   }
+  // Old saves: stat points used to be handed out by hand. Stats now come only from training, so drop
+  // the manual points and give back the coins for any unused Tome of Rebirth (it refunded those points).
+  function upgrade(s) {
+    delete s.alloc;
+    const tomes = s.bag && s.bag.c_reset;
+    if (tomes > 0) {
+      const coins = tomes * 300;
+      s.coins += coins;
+      s.log.push({ id: U.uid(), t: 'sys', kind: 'refund', ts: Date.now(), day: U.dayKey(), coins, xp: 0,
+        text: `Stats grow on their own now. ${tomes > 1 ? `${tomes} Tomes` : 'Tome'} of Rebirth refunded` });
+    }
+    if (s.bag) delete s.bag.c_reset;
+    return s;
+  }
   function fill(target, def) {
     for (const k in def) {
       if (target[k] === undefined || target[k] === null && def[k] !== null) target[k] = def[k];
@@ -86,7 +99,7 @@
     E.storageOk = true;
     try {
       const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem(LEGACY_SAVE_KEY);
-      S = raw ? fill(JSON.parse(raw), fresh()) : fresh();
+      S = raw ? upgrade(fill(JSON.parse(raw), fresh())) : fresh();
     } catch (e) {
       S = fresh();
       E.storageOk = false;
@@ -94,6 +107,7 @@
     E.state = S;
     lastBody = bodyOf(S);
     reindex();
+    lastTrained = trainedAll();
   };
   E.save = function () {
     const body = bodyOf(S);
@@ -107,10 +121,11 @@
   // Swap in a whole save (cloud restore). Keeps its updatedAt and does not trigger a push.
   E.replaceState = function (obj) {
     if (!obj || obj.v !== 1 || !Array.isArray(obj.log)) throw new Error('Not an ARISE save');
-    S = fill(JSON.parse(JSON.stringify(obj)), fresh());
+    S = upgrade(fill(JSON.parse(JSON.stringify(obj)), fresh()));
     E.state = S;
     reindex();
     lastBody = bodyOf(S);
+    lastTrained = trainedAll();
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { E.storageOk = false; }
     E.settle();
     emit({ type: 'change' });
@@ -165,7 +180,6 @@
     return { level: L, into: rem, need: L >= MAX_LEVEL ? 0 : E.xpToNext(L), max: L >= MAX_LEVEL };
   };
   E.level = () => E.levelInfo().level;
-  E.freePoints = () => 3 * (E.level() - 1) - A.STATS.reduce((a, s) => a + S.alloc[s], 0);
 
   /* ---------- gear & stats ---------- */
   E.rank = () => A.RANKS[S.rankIdx];
@@ -186,11 +200,26 @@
     }
     return b;
   };
-  E.trainedStat = s => Math.floor(2 * Math.sqrt(Math.max(0, S.statXP[s])));
+  // Stats come only from training: every activity adds stat XP (split by the activity's stat weights),
+  // healthy meals, water and the no-junk vow add VIT, junk takes VIT away. Square root, so early points come fast.
+  const STAT_K = 2.5;
+  E.trainedStat = (s, add = 0) => Math.floor(STAT_K * Math.sqrt(Math.max(0, S.statXP[s] + add)));
+  // Stat XP still needed for the next point.
+  E.statToNext = s => { const n = E.trainedStat(s) + 1; return Math.max(0.01, (n / STAT_K) ** 2 - S.statXP[s]); };
+  const trainedAll = () => { const o = {}; A.STATS.forEach(s => (o[s] = E.trainedStat(s))); return o; };
+  let lastTrained = null;
+  // Tell the UI when a stat moved (after logging, deleting, a daily payout…).
+  function noteStats() {
+    const now = trainedAll(), was = lastTrained, diff = {};
+    lastTrained = now;
+    if (!was) return;
+    A.STATS.forEach(s => { if (now[s] !== was[s]) diff[s] = now[s] - was[s]; });
+    if (Object.keys(diff).length) emit({ type: 'stats', diff });
+  }
   E.derived = function () {
     const b = E.bonuses();
     const st = {};
-    A.STATS.forEach(s => (st[s] = 5 + E.trainedStat(s) + S.alloc[s] + b.stats[s]));
+    A.STATS.forEach(s => (st[s] = 5 + E.trainedStat(s) + b.stats[s]));
     const d = {
       b, stats: st, atk: b.atk,
       strDmg: st.STR / 100,
@@ -329,7 +358,7 @@
     S.xp = Math.max(0, S.xp + x);
     const after = E.level();
     if (after > before) {
-      emit({ type: 'levelup', from: before, to: after, points: 3 * (after - before) });
+      emit({ type: 'levelup', from: before, to: after });
       const next = A.RANKS[S.rankIdx + 1];
       if (next && before < next.level && after >= next.level)
         emit({ type: 'system', title: 'Rank Trial unlocked', body: `You have reached the level required for ${next.id}-Rank. Complete the Rank Trial on the Quests screen to ascend.` });
@@ -385,6 +414,7 @@
   function postAction() {
     S.bestStreak = Math.max(S.bestStreak, E.streak());
     checkAchievements();
+    noteStats();
     E.save();
     emit({ type: 'change' });
   }
@@ -664,21 +694,12 @@
       S.stats.maxHit = Math.max(S.stats.maxHit, dmg);
       postAction();
       return true;
-    } else if (id === 'c_reset') {
-      A.STATS.forEach(s => (S.alloc[s] = 0));
-      emit({ type: 'toast', tone: 'good', text: '📕 Stat points refunded' });
     } else return false;
     S.bag[id]--;
     postAction();
     return true;
   };
   E.setAura = function (id) { if (S.auras[id]) { S.profile.aura = id; postAction(); } };
-  E.allocate = function (stat) {
-    if (!A.STATS.includes(stat) || E.freePoints() <= 0) return false;
-    S.alloc[stat]++;
-    postAction();
-    return true;
-  };
 
   /* ---------- body metrics & goals ---------- */
   const METRIC_KEYS = Object.keys(A.METRICS);
@@ -900,15 +921,16 @@
   E.importJSON = function (text) {
     const obj = JSON.parse(text);
     if (!obj || obj.v !== 1 || !Array.isArray(obj.log)) throw new Error('This file is not an ARISE save.');
-    S = fill(obj, fresh());
+    S = upgrade(fill(obj, fresh()));
     E.state = S;
     reindex();
     lastBody = '';
+    lastTrained = trainedAll();
     postAction();
   };
   E.reset = function () {
     try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(LEGACY_SAVE_KEY); } catch (e) {}
-    S = fresh(); E.state = S; lastBody = bodyOf(S); reindex();
+    S = fresh(); E.state = S; lastBody = bodyOf(S); reindex(); lastTrained = trainedAll();
     emit({ type: 'change' });
   };
 
