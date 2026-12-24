@@ -17,6 +17,7 @@
     },
     parseDay(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); },
     addDays(k, n) { const d = U.parseDay(k); d.setDate(d.getDate() + n); return U.dayKey(d); },
+    daysBetween(a, b) { return Math.round((U.parseDay(b) - U.parseDay(a)) / 864e5); },
     weekKey(d = new Date()) {
       const x = typeof d === 'string' ? U.parseDay(d) : new Date(d.getFullYear(), d.getMonth(), d.getDate());
       x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); // back to Monday
@@ -42,7 +43,7 @@
     return {
       v: 1,
       createdAt: Date.now(),
-      profile: { name: '', weight: 70, hardcore: true, sound: true, aura: 'azure', title: null, onboarded: false, reminders: Object.assign({}, A.REMINDER_DEFAULTS) },
+      profile: { name: '', weight: 70, hardcore: true, sound: true, aura: 'azure', title: null, epithet: '', onboarded: false, reminders: Object.assign({}, A.REMINDER_DEFAULTS) },
       coins: 0,
       xp: 0,
       rankIdx: 0,
@@ -108,6 +109,7 @@
     lastBody = bodyOf(S);
     reindex();
     lastTrained = trainedAll();
+    titleQuiet = true;
   };
   E.save = function () {
     const body = bodyOf(S);
@@ -126,6 +128,7 @@
     reindex();
     lastBody = bodyOf(S);
     lastTrained = trainedAll();
+    titleQuiet = true;
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { E.storageOk = false; }
     E.settle();
     emit({ type: 'change' });
@@ -415,6 +418,7 @@
     S.bestStreak = Math.max(S.bestStreak, E.streak());
     checkAchievements();
     noteStats();
+    noteTitle();
     E.save();
     emit({ type: 'change' });
   }
@@ -802,6 +806,100 @@
     return null;
   };
 
+  /* ---------- title: chosen from what you do (last 30 days) and what you have bought ---------- */
+  const TITLE_DAYS = 30;
+  E.titleInfo = function () {
+    const today = U.dayKey(), cut = U.addDays(today, -(TITLE_DAYS - 1)), cut7 = U.addDays(today, -6), cut14 = U.addDays(today, -13);
+    const byAct = {}, byCat = {}, nAct = {}, nCat = {};
+    let ep = 0, n = 0, early = 0, night = 0, mins = 0, stepTotal = 0, junk7 = 0, lastAct = null, everActed = false;
+    for (const e of S.log) {
+      if (e.t === 'act') { everActed = true; if (!lastAct || e.day > lastAct) lastAct = e.day; }
+      if (e.day < cut || e.day > today) continue;
+      if (e.t === 'junk' && e.day >= cut7) junk7++;
+      if (e.t !== 'act') continue;
+      if (e.actId === 'steps') { stepTotal += e.steps || 0; continue; } // a daily step count, not a session
+      n++; ep += e.ep || 0; mins += e.min || 0;
+      byAct[e.actId] = (byAct[e.actId] || 0) + (e.ep || 0); nAct[e.actId] = (nAct[e.actId] || 0) + 1;
+      byCat[e.cat] = (byCat[e.cat] || 0) + (e.ep || 0); nCat[e.cat] = (nCat[e.cat] || 0) + 1;
+      const h = new Date(e.ts).getHours();
+      if (h >= 3 && h < 7) early++;
+      if (h >= 21 || h < 3) night++;
+    }
+    let hydro = 0;
+    for (let k = cut14; k <= today; k = U.addDays(k, 1)) if (((S.days[k] || {}).water || 0) >= A.WATER_GOAL) hydro++;
+    const streak = E.streak(), clean = E.cleanRun(), level = E.level(), body = E.bodyCtx();
+    const idle = lastAct ? U.daysBetween(lastAct, today) : 0;
+
+    const list = [];
+    const add = (name, score, why) => { if (name && score > 0) list.push({ name, score, why }); };
+    // what you do
+    if (S.coins < 0) add('The Fallen', 1, 'You are in coin debt. Train your way back above zero.');
+    if (junk7 >= 5) add('Junk Fiend', 0.9, `${junk7} junk-food entries in the last 7 days.`);
+    if (everActed && idle >= 10) add('The Dormant', 0.88, `No training for ${idle} days.`);
+    if (level >= 100) add('The Pinnacle', 0.97, 'You reached level 100.');
+    else if (level >= 50) add('Elite', 0.84, `Level ${level}.`);
+    else if (level >= 25) add('Veteran', 0.5, `Level ${level}.`);
+    if (streak >= 100) add('Eternal Flame', 0.96, `A ${streak}-day streak.`);
+    else if (streak >= 30) add('Unbreakable', 0.8, `A ${streak}-day streak.`);
+    else if (streak >= 7) add('Iron Will', 0.56, `A ${streak}-day streak.`);
+    if (clean >= 30) add('The Untempted', 0.82, `${clean} junk-free days in a row.`);
+    else if (clean >= 14) add('Sugar Slayer', 0.6, `${clean} junk-free days in a row.`);
+    if (body.wMoved >= 10) add('Reborn', 0.9, `${body.wMoved.toFixed(1)} kg toward your weight goal.`);
+    else if (body.wMoved >= 5) add('Reforged', 0.74, `${body.wMoved.toFixed(1)} kg toward your weight goal.`);
+    else if (body.wMoved >= 2) add('Shifting', 0.5, `${body.wMoved.toFixed(1)} kg toward your weight goal.`);
+    if (body.waistDrop >= 8) add('Sculpted', 0.76, `Waist ${body.waistDrop.toFixed(1)} cm smaller than when you started.`);
+    else if (body.waistDrop >= 3) add('Belt Tightener', 0.5, `Waist ${body.waistDrop.toFixed(1)} cm smaller than when you started.`);
+    if (body.rhrDrop >= 8) add('Iron Heart', 0.7, `Resting heart rate ${Math.round(body.rhrDrop)} bpm lower than when you started.`);
+    else if (body.rhrLow) add('Athlete’s Pulse', 0.55, 'Resting heart rate of 60 or lower.');
+    else if (body.rhrDrop >= 3) add('Steady Heart', 0.45, `Resting heart rate ${Math.round(body.rhrDrop)} bpm lower than when you started.`);
+    if (body.goalsDone >= 1) add('Goal Crusher', 0.64, 'You reached a body goal.');
+    if (S.riftsCleared >= 10) add('Rift Hunter', 0.62, `${S.riftsCleared} Rifts cleared.`);
+    else if (S.riftsCleared >= 1) add('Rift Breaker', 0.3, 'You cleared a Rift.');
+    if (hydro >= 10) add('Tidecaller', 0.52, `${A.WATER_GOAL} glasses of water on ${hydro} of the last 14 days.`);
+    const avgSteps = stepTotal / TITLE_DAYS;
+    if (avgSteps >= 10000) add('Ten-Thousand Strider', 0.62, `${U.fmt(Math.round(avgSteps))} steps a day this month.`);
+    else if (avgSteps >= 7000) add('Wayfarer', 0.45, `${U.fmt(Math.round(avgSteps))} steps a day this month.`);
+    if (mins >= 1500) add('Unstoppable', 0.74, `${U.fmt(Math.round(mins))} active minutes in the last 30 days.`);
+    else if (mins >= 900) add('Grinder', 0.58, `${U.fmt(Math.round(mins))} active minutes in the last 30 days.`);
+    if (n >= 4 && mins / n >= 75) add('Marathoner', 0.66, `Your sessions last ${Math.round(mins / n)} minutes on average.`);
+    if (n >= 5 && early / n >= 0.5) add('Dawn Hunter', 0.45 + 0.35 * early / n, `${U.pct(early / n)} of your sessions this month were before 7 AM.`);
+    if (n >= 5 && night / n >= 0.5) add('Night Stalker', 0.45 + 0.35 * night / n, `${U.pct(night / n)} of your sessions this month were after 9 PM.`);
+    if (ep > 0) {
+      const top = Object.keys(byAct).sort((a, b) => byAct[b] - byAct[a])[0], p = byAct[top] / ep;
+      if (nAct[top] >= 3 && A.ACT_TITLES[top]) add(A.ACT_TITLES[top], 0.35 + 0.45 * p, `${U.pct(p)} of your training in the last 30 days was ${A.ACT_BY_ID[top].name}.`);
+      const cats = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]), pc = byCat[cats[0]] / ep;
+      if (nCat[cats[0]] >= 3) add(A.CAT_TITLES[cats[0]], 0.3 + 0.4 * pc, `${U.pct(pc)} of your training in the last 30 days was ${(A.CATEGORIES.find(c => c.id === cats[0]) || { name: cats[0] }).name.toLowerCase()}.`);
+      if (n >= 8 && cats.filter(c => byCat[c] / ep >= 0.15).length >= 3) add('Versatile', 0.64, 'You train across at least three kinds of activity.');
+    }
+    add(everActed ? 'The Awakened' : 'Newly Awakened', 0.05, everActed ? 'Train more this month to earn a title that fits you.' : 'Log your first activity.');
+    list.sort((a, b) => b.score - a.score);
+    // Keep the current title unless something clearly fits better, so it doesn't flip back and forth.
+    let pick = list[0];
+    const cur = list.find(x => x.name === S.profile.title);
+    if (cur && cur.score >= pick.score - 0.05) pick = cur;
+
+    // what you have bought: the best weapon or artifact you own (equipped first)
+    const ranks = Object.keys(A.RARITY), gear = Object.keys(S.owned).map(id => A.ITEMS[id]).filter(it => it && it.type !== 'consumable');
+    const all = A.WEAPONS.length + A.ARTIFACTS.length, eq = id => S.equip.weapon === id || S.equip.artifacts.includes(id);
+    let epithet = '', epithetWhy = '';
+    if (gear.length >= Math.ceil(all * 0.9)) { epithet = 'Master of the Armory'; epithetWhy = `You own ${gear.length} of the ${all} weapons and artifacts.`; }
+    else if (gear.length) {
+      const best = gear.slice().sort((a, b) => ranks.indexOf(b.rarity) - ranks.indexOf(a.rarity) || eq(b.id) - eq(a.id) || b.price - a.price)[0];
+      epithet = `${best.type === 'weapon' ? 'Wielder' : 'Keeper'} of the ${best.name}`;
+      epithetWhy = `Your best gear: ${best.icon} ${best.name} (${A.RARITY[best.rarity].name}).`;
+    }
+    return { title: pick.name, why: pick.why, epithet, epithetWhy, next: list.filter(x => x !== pick && x.score > 0.1).slice(0, 3) };
+  };
+  E.fullTitle = () => S.profile.title ? S.profile.title + (S.profile.epithet ? `, ${S.profile.epithet}` : '') : '';
+  let titleQuiet = true; // a save was just loaded: set its title without announcing it
+  function noteTitle() {
+    if (!S.profile.onboarded) return;
+    const t = E.titleInfo(), was = E.fullTitle(), loud = !titleQuiet;
+    titleQuiet = false;
+    S.profile.title = t.title; S.profile.epithet = t.epithet;
+    if (loud && E.fullTitle() !== was) emit({ type: 'title', title: t.title, epithet: t.epithet, why: t.why });
+  }
+
   /* ---------- achievements ---------- */
   function achCtx() {
     const rarities = {};
@@ -914,7 +1012,6 @@
     if ('name' in patch) S.profile.name = String(patch.name).trim().slice(0, 24) || S.profile.name;
     if ('weight' in patch) S.profile.weight = U.clamp(+patch.weight || S.profile.weight, 25, 250);
     ['hardcore', 'sound'].forEach(k => { if (k in patch) S.profile[k] = !!patch[k]; });
-    if ('title' in patch) S.profile.title = patch.title || null;
     postAction();
   };
   E.exportJSON = () => JSON.stringify(S, null, 1);
@@ -926,6 +1023,7 @@
     reindex();
     lastBody = '';
     lastTrained = trainedAll();
+    titleQuiet = true;
     postAction();
   };
   E.reset = function () {

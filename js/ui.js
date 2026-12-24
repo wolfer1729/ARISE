@@ -162,7 +162,7 @@
         <dl class="st-id">
           <div><dt>Name</dt><dd>${C.user && C.user.avatar ? avatar(C.user.avatar, cls.icon, 'xs') : ''}${esc(s.profile.name)}</dd></div>
           <div><dt>Class</dt><dd>${cls.icon} ${esc(cls.name)} <small>${cls.key === 'novice' ? 'Unclassed' : TIER[cls.tier]}</small></dd></div>
-          <div><dt>Title</dt><dd class="${s.profile.title ? 'gold-t' : 'muted'}">${s.profile.title ? esc(s.profile.title) : 'None'}</dd></div>
+          <div><dt>Title</dt><dd class="st-title ${s.profile.title ? 'gold-t' : 'muted'}" data-tip="${esc(titleTip())}" tabindex="0">${s.profile.title ? esc(s.profile.title) : 'None'}${s.profile.epithet ? `<small class="epi">${esc(s.profile.epithet)}</small>` : ''}</dd></div>
         </dl>
         <div class="rankbadge" style="--rc:${rank.color}"><small>Rank</small><b>${rank.id}</b></div>
       </div>
@@ -488,10 +488,9 @@
         ${tile('Rifts cleared', fmt(s.riftsCleared))}
         ${tile('Biggest hit', fmt(s.stats.maxHit))}
         ${tile('Junk-free run', `${E.cleanRun()}<small> days</small>`)}</div>`);
+      h += titlePanel();
       const got = A.ACHIEVEMENTS.filter(a => s.ach[a.id]).length;
       h += panel('Achievements', `<div class="achs">${A.ACHIEVEMENTS.map(achCard).join('')}</div>`, { right: `<span class="muted">${got} / ${A.ACHIEVEMENTS.length}</span>` });
-      const titles = A.ACHIEVEMENTS.filter(a => s.ach[a.id] && a.title);
-      h += panel('Title', titles.length ? `<div class="chips"><button class="chip-btn ${!s.profile.title ? 'on' : ''}" data-a="title" data-id="">None</button>${titles.map(a => `<button class="chip-btn ${s.profile.title === a.title ? 'on' : ''}" data-a="title" data-id="${esc(a.title)}">${esc(a.title)}</button>`).join('')}</div>` : '<p class="muted">Unlock achievements to earn titles.</p>');
     } else if (UI.jTab === 'body') {
       h += bodyView();
     } else if (UI.jTab === 'history') {
@@ -519,9 +518,19 @@
     return h;
   };
 
+  // The title is chosen for you: from the last 30 days of training, plus the best gear you've bought.
+  const titleTip = () => { const t = E.titleInfo(); return `${t.why}${t.epithet ? ` ${t.epithetWhy}` : ''} Your title changes by itself as you train and buy gear.`; };
+  function titlePanel() {
+    const t = E.titleInfo();
+    return panel('Title', `<p class="t-now"><b class="gold-t">${esc(t.title)}</b>${t.epithet ? `<span>${esc(t.epithet)}</span>` : ''}</p>
+      <ul class="t-why"><li><small>What you do</small>${esc(t.why)}</li>
+        <li><small>What you own</small>${t.epithet ? esc(t.epithetWhy) : 'Buy a weapon or artifact in the Shop to add “Wielder of…” or “Keeper of…” to your title.'}</li></ul>
+      ${t.next.length ? `<p class="muted small">Close behind: ${t.next.map(x => `<b>${esc(x.name)}</b>`).join(', ')}.</p>` : ''}
+      <p class="muted small">Nothing to choose: the System reads your last 30 days (what you train most, when, streaks, junk food, body progress) and the best gear you own, and your title changes when they do.</p>`);
+  }
   const achCard = a => {
     const got = S().ach[a.id];
-    return `<div class="ach ${got ? 'got' : ''}" data-tip="${esc(a.desc + (a.title ? ` · Title: “${a.title}”` : '') + (a.reward ? ` · +${a.reward} coins` : ''))}" tabindex="0">
+    return `<div class="ach ${got ? 'got' : ''}" data-tip="${esc(a.desc + (a.reward ? ` · +${a.reward} coins` : ''))}" tabindex="0">
       <span>${got ? '🏆' : '🔒'}</span><b>${a.name}</b><small>${a.desc}</small></div>`;
   };
 
@@ -1067,8 +1076,9 @@
       <table><thead><tr><th>Food</th><th>kcal</th><th>Unhealthy</th><th>Coins</th></tr></thead><tbody>${ex}</tbody></table>
       <h3>3 · Stats</h3>
       <p>Stats grow from what you actually do: STR (weights), AGI (sports), END (cardio), VIT (healthy meals, water, sleep), MND (yoga, meditation). They update by themselves every time you log something, with no points to hand out: each activity trains the stats it shows, and the first points of a stat come fastest. Effects: STR → Rift damage, AGI → crit chance, END → bonus coins, VIT → junk-penalty resistance, MND → bonus XP.</p>
-      <h3>4 · Class</h3>
+      <h3>4 · Class and title</h3>
       <p>The System picks your class from your training mix (STR / AGI / END / MND): one dominant stat → Warrior, Rogue, Ranger or Monk; two close stats → a hybrid (Duelist, Vanguard, Scout…); everything even → Adventurer. Classes evolve at Lv 20 and Lv 50 and give bonus coins for matching training.</p>
+      <p>Your title is chosen for you too. The first part comes from the last 30 days: the activity you do most (Road Runner, Iron Lifter, Serene One…), training at dawn or at night, long streaks, junk-free runs, body progress. Slipping shows too: debt, a junk binge or 10 idle days bring a title you’ll want to lose. The second part comes from the best weapon or artifact you’ve bought: “Wielder of the Ember Edge”, “Keeper of the Lotus Pendant”. Journal → Overview → Title shows why you have it.</p>
       <h3>5 · Streak, quests and penalties</h3>
       <p>A day counts for your streak with ${E.STREAK_MIN}+ active minutes. Daily Quests reset at midnight. In Hardcore mode a day with zero training costs 10 + 2 × level coins. Streak Freezes and the Hourglass artifact protect your streak.</p>
       <h3>6 · Rifts and ranks</h3>
@@ -1076,11 +1086,11 @@
       <h3>7 · Levels</h3>
       <p>XP to the next level = 60 × level<sup>1.25</sup>. Max level 100.</p>
       <h3>8 · Body metrics and goals</h3>
-      <p>Log weight, waist and resting heart rate from Log → Recover or Journal → Body. One check-in a week pays ${A.BODY_WEEKLY_REWARD} coins. Set a goal for any metric: reaching it pays ${A.METRICS.weight.goalReward} coins (weight) or ${A.METRICS.waist.goalReward} (waist, resting HR). Milestones on the way (2, 5 and 10 kg moved, half-way, a smaller waist, a calmer heart) grant titles. Body data stays on this device (and in your GitHub backup, if connected).</p>
+      <p>Log weight, waist and resting heart rate from Log → Recover or Journal → Body. One check-in a week pays ${A.BODY_WEEKLY_REWARD} coins. Set a goal for any metric: reaching it pays ${A.METRICS.weight.goalReward} coins (weight) or ${A.METRICS.waist.goalReward} (waist, resting HR). Milestones on the way (2, 5 and 10 kg moved, half-way, a smaller waist, a calmer heart) unlock achievements, and big ones can become your title. Body data stays on this device (and in your GitHub backup, if connected).</p>
       <h3>9 · Google Health</h3>
-      <p>If this copy has it set up, connect Google Health (Log → Train) to import today’s and yesterday’s steps and workouts from your phone, Fitbit or Pixel Watch. Workouts get their intensity from your average heart rate; steps outside workouts count as walking. Entries are marked “Google Health”. Step-by-step setup: Journal → Settings → Google Health → How to connect.</p>
-      <h3>10 · GitHub backup and Google Health</h3>
-      <p>Journal → Settings → <b>GitHub backup → Connect GitHub</b> saves your progress to a secret gist on your own GitHub account, a few seconds after every change. On a new phone, connect the same way (or tap <b>Restore from GitHub</b> on the first screen) to get everything back. <b>Google Health → Set up Google Health</b> walks you through Google’s one-time setup (about 10 minutes, one step per screen, with a button straight to each Google page); after that it imports your steps and workouts automatically.</p>
+      <p>Import today’s and yesterday’s steps and workouts from your phone, Fitbit or Pixel Watch. Set it up once from Journal → Settings → <b>Google Health → Set up Google Health</b> (about 10 minutes, one step per screen, with a button straight to each Google page). Workouts get their intensity from your average heart rate; steps outside workouts count as walking. Entries are marked “Google Health”.</p>
+      <h3>10 · GitHub backup</h3>
+      <p>Journal → Settings → <b>GitHub backup → Connect GitHub</b> saves your progress to a secret gist on your own GitHub account, a few seconds after every change. On a new phone, connect the same way (or tap <b>Restore from GitHub</b> on the first screen) to get everything back.</p>
       <h3>11 · Reminders</h3>
       <p>Turn them on in Journal → Settings: a streak warning if you haven’t trained by your chosen hour, a Daily Quest nudge, and two repeating ones you can switch on and time yourself: drink water (every 30 min to 3 h until ${A.WATER_GOAL} glasses) and move (when nothing has been logged for that long), only between the hours you choose. They come while ARISE is open or was used recently; a fully closed app can’t send them.</p></div>`,
     });
@@ -1194,7 +1204,6 @@
   H.unequip = el => E.unequip(el.dataset.id);
   H.use = el => { if (E.useItem(el.dataset.id)) Sfx.play('quest'); };
   H.aura = el => E.setAura(el.dataset.id);
-  H.title = el => E.updateProfile({ title: el.dataset.id || null });
   H.del = el => { if (confirm('Delete this entry? Its coins, XP and stat gains will be reversed.')) E.deleteEntry(el.dataset.id); };
   H.winOk = () => nextWin();
   H.drinkWin = () => {
@@ -1396,6 +1405,7 @@
     switch (evt.type) {
       case 'change': scheduleRender(); break;
       case 'toast': toast(evt.text, evt.tone); break;
+      case 'title': toast(`👑 New title: ${evt.title}${evt.epithet ? `, ${evt.epithet}` : ''}`, 'gold'); break;
       case 'stats':
         for (const k in evt.diff) UI.statMoves[k] = (UI.statMoves[k] || 0) + evt.diff[k];
         clearTimeout(UI.statTimer);
@@ -1419,7 +1429,7 @@
         break;
       case 'system': sysWin({ title: evt.title, body: evt.body, big: evt.big }); break;
       case 'achievement':
-        toast(`🏆 ${evt.ach.name}${evt.ach.reward ? ` · +${evt.ach.reward} coins` : ''}${evt.ach.title ? ' · new title' : ''}`, 'gold');
+        toast(`🏆 ${evt.ach.name}${evt.ach.reward ? ` · +${evt.ach.reward} coins` : ''}`, 'gold');
         break;
       case 'report':
         sysWin({ title: 'Daily report', html: `<div class="report">${evt.report.map(r => `<h4>${esc(dayLabel(r.day))}</h4><ul>${r.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`).join('')}</div>` });

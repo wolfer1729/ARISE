@@ -232,6 +232,12 @@ small .gh-i { width: 12px; height: 12px; vertical-align: -1px; }
 .st-id dt { font: 700 10px var(--head); letter-spacing: .2em; text-transform: uppercase; color: var(--text3); }
 .st-id dd { margin: 0; font: 600 15px/1.2 var(--head); letter-spacing: .03em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-id dd small { font: 500 11px var(--body); color: var(--text2); letter-spacing: 0; }
+.st-id dd .epi { display: block; margin-top: 2px; white-space: normal; line-height: 1.25; color: color-mix(in srgb, var(--gold) 70%, var(--text2)); }
+.t-now { margin: 2px 0 8px; }
+.t-now b { display: block; font: 700 22px/1.15 var(--head); letter-spacing: .04em; }
+.t-now span { display: block; margin-top: 2px; font-size: 14px; color: var(--text2); }
+.t-why { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; font-size: 13px; color: var(--text2); }
+.t-why small { display: block; font: 700 10px var(--head); letter-spacing: .18em; text-transform: uppercase; color: var(--text3); }
 .av.xs { width: 18px; height: 18px; font-size: 11px; margin-right: 6px; vertical-align: -3px; }
 .st-gauges { margin-top: 14px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--c1) 22%, transparent); background: rgba(3, 9, 22, .5); border-radius: 2px; }
 .gauge { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 10px; }
