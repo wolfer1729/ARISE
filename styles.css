@@ -670,14 +670,28 @@ input[type="range"] { width: 100%; accent-color: var(--c1); height: 28px; }
   .col i, .hc, .segbar i, .bar i { forced-color-adjust: none; }
 }
 
-/* ---------- "How to connect" guides ---------- */
-.guide .manual-body { max-height: 64vh; }
-.g-state { margin: 2px 0 6px; font-size: 13px; line-height: 1.45; }
-.g-state b { color: inherit; }
+/* ---------- Google Health setup steps and help ---------- */
+.gs-n { margin: 2px 0 6px; text-align: center; font: 700 12px var(--head); letter-spacing: .12em; text-transform: uppercase; color: var(--text2); }
+.gs-dots { display: flex; justify-content: center; gap: 6px; margin-bottom: 4px; }
+.gs-dots i { width: 22px; height: 4px; border-radius: 2px; background: var(--line); }
+.gs-dots i.done { background: color-mix(in srgb, var(--c1) 55%, transparent); }
+.gs-dots i.on { background: var(--c1); box-shadow: 0 0 8px var(--glow); }
+.gs-body { max-height: 52vh; overflow-y: auto; font-size: 14px; line-height: 1.5; color: var(--text2); margin-bottom: 10px; }
+.gs-body p { margin: 0 0 8px; }
+.gs-body b { color: var(--text); }
+.gs-body .ask-mail { margin: 4px 0 10px; font-size: 13px; }
+.gs-nav { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0; }
+.g-help { list-style: none; margin: 4px 0 10px; padding: 0 2px 0 0; max-height: 44vh; overflow-y: auto; font-size: 13px; color: var(--text2); }
+.g-help li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.g-help li > div { flex: 1; min-width: 0; }
+.g-help .gm { display: block; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.g-help li span b { color: var(--text); }
+.g-help li span { display: block; line-height: 1.4; }
+.g-help li .btn { flex: none; }
+.syswin .row-btns { margin: 4px 0 10px; }
 .steps { margin: 6px 0 10px; padding-left: 22px; }
 .steps li { margin: 7px 0; padding-left: 2px; line-height: 1.5; }
 .steps li::marker { color: var(--c1); font: 700 14px var(--head); }
 .url-row { display: flex; align-items: center; gap: 8px; margin: 5px 0 7px; }
 .url-row code { flex: 1; min-width: 0; padding: 5px 7px; font-size: 12px; overflow-wrap: anywhere; color: var(--text); }
 .url-row .btn { flex: none; }
-.guide .manual-body td:first-child { width: 42%; }

@@ -65,7 +65,7 @@
       body: [],        // [{ day, ts, weight?, waist?, rhr? }] one entry per day
       goals: {},       // { weight|waist|rhr: { target, start, startDay, done, doneDay } }
       bodyWeeks: {},   // weekKey -> true once the weekly check-in reward is paid
-      health: { linked: false, lastSync: 0, done: {} }, // Google Health import: done = imported workout id -> day
+      health: { linked: false, lastSync: 0, done: {}, clientId: '' }, // Google Health import: done = imported workout id -> day; clientId = the player's own Google OAuth client
     };
   }
   // Old saves: stat points used to be handed out by hand. Stats now come only from training, so drop

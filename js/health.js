@@ -2,17 +2,23 @@
    Reads from Google's Health API (the successor to the Fitbit Web API): Fitbit and Pixel Watch data, plus phone
    steps that the Google Health app syncs from Health Connect. Browser-only: Google sign-in returns a short-lived
    read-only token to this page (no client secret, no server). Imports today and yesterday.
-   Needs window.ARISE_CONFIG.googleClientId (SETUP.md Part 3). */
+   Needs a Google OAuth client ID: pasted in the app's setup steps (saved with the progress, so the GitHub backup
+   carries it to other devices), or set for everyone as window.ARISE_CONFIG.googleClientId (SETUP.md Part 3). */
 (function (A) {
   'use strict';
   const cfg = window.ARISE_CONFIG || {};
-  const API = 'https://health.googleapis.com/v4/users/me/dataTypes';
+  const API = 'https://health.googleapis.com/v4/users/me';
   const SCOPE = 'https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly';
   const TOKEN_KEY = 'arise.gh.token', STATE_KEY = 'arise.gh.state';
   const AUTO_EVERY = 15 * 60e3;
 
-  const G = (A.health = { configured: !!cfg.googleClientId, scope: SCOPE, busy: false, error: null, onChange: null, onResult: null });
+  const G = (A.health = { scope: SCOPE, busy: false, error: null, onChange: null, onResult: null });
   const E = () => A.engine, U = () => A.util;
+  G.clientId = () => ((E().state && E().state.health.clientId) || cfg.googleClientId || '').trim();
+  Object.defineProperty(G, 'configured', { get: () => !!G.clientId() });
+  G.validId = id => /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(String(id || '').trim());
+  // Must match the redirect URI typed into the Google client exactly, so an installed app opened at …/index.html still matches.
+  G.redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
   const changed = () => { if (G.onChange) G.onChange(); };
 
   /* ---------- token ---------- */
@@ -26,13 +32,20 @@
   let pending = null; // { ok, error, silent }
   (function captureRedirect() {
     const h = location.hash;
-    if (!/[#&](access_token|error)=/.test(h)) return;
-    const q = new URLSearchParams(h.slice(1));
     let st = null;
     try { st = JSON.parse(sessionStorage.getItem(STATE_KEY)); sessionStorage.removeItem(STATE_KEY); } catch (e) {}
+    if (!/[#&](access_token|error)=/.test(h)) {
+      // Left for Google a moment ago but came back without an answer: Google showed an error page (or Back was pressed).
+      if (st && !st.silent && Date.now() - (st.at || 0) < 30 * 60e3) pending = { ok: false, error: 'returned' };
+      return;
+    }
+    const q = new URLSearchParams(h.slice(1));
     if (!st || q.get('state') !== st.nonce) return; // not our redirect
     history.replaceState(null, '', location.pathname + location.search);
-    if (q.get('access_token')) {
+    const granted = q.get('scope');
+    if (q.get('access_token') && granted && !granted.split(' ').includes(SCOPE)) {
+      pending = { ok: false, error: 'scope_missing' }; // the activity checkbox was left unticked
+    } else if (q.get('access_token')) {
       saveToken({ token: q.get('access_token'), exp: Date.now() + (+q.get('expires_in') || 3600) * 1000 });
       pending = { ok: true, first: st.first };
     } else {
@@ -41,15 +54,17 @@
   })();
 
   // Full-page redirect to Google. silent=true skips the consent screen when it was already granted.
-  G.connect = function (silent) {
+  // consent=true shows every checkbox again (after one was left unticked).
+  G.connect = function (silent, consent) {
     if (!G.configured) return;
     const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
-    try { sessionStorage.setItem(STATE_KEY, JSON.stringify({ nonce, silent: !!silent, first: !E().state.health.linked })); } catch (e) {}
+    try { sessionStorage.setItem(STATE_KEY, JSON.stringify({ nonce, silent: !!silent, first: !E().state.health.linked, at: Date.now() })); } catch (e) {}
     const p = new URLSearchParams({
-      client_id: cfg.googleClientId, redirect_uri: location.origin + location.pathname, response_type: 'token',
+      client_id: G.clientId(), redirect_uri: G.redirectUri(), response_type: 'token',
       scope: SCOPE, include_granted_scopes: 'true', state: nonce,
     });
     if (silent) p.set('prompt', 'none');
+    else if (consent) p.set('prompt', 'consent');
     location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p);
   };
 
@@ -68,7 +83,15 @@
     const res = await fetch(API + path, Object.assign({}, opts, { headers: Object.assign({ Authorization: 'Bearer ' + t.token, 'Content-Type': 'application/json' }, opts.headers || {}) }));
     if (res.status === 401) { dropToken(); const e = new Error('Google sign-in expired'); e.auth = true; throw e; }
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) { const e = new Error((body.error && body.error.message) || `Google Health error ${res.status}`); e.status = res.status; throw e; }
+    if (!res.ok) {
+      const info = body.error || {}, msg = info.message || '', reasons = (info.details || []).map(d => d && d.reason).filter(Boolean);
+      const e = new Error(msg || `Google Health error ${res.status}`);
+      e.status = res.status;
+      e.code = reasons.includes('ACCOUNT_NOT_LINKED') || /not linked to Google Health/i.test(msg) ? 'not_linked'
+        : reasons.includes('SERVICE_DISABLED') || /has not been used in project|is disabled/i.test(msg) ? 'api_off'
+        : res.status === 403 && /scope/i.test(msg) ? 'scope_missing' : '';
+      throw e;
+    }
     return body;
   }
   const civil = k => { const [y, m, d] = k.split('-').map(Number); return { date: { year: y, month: m, day: d }, time: { hours: 0, minutes: 0, seconds: 0 } }; };
@@ -78,7 +101,7 @@
 
   async function fetchSteps(from, to) {
     const body = { range: { start: civil(from), end: civil(U().addDays(to, 1)) }, windowSizeDays: 1 };
-    const r = await api('/steps/dataPoints:dailyRollUp', { method: 'POST', body: JSON.stringify(body) });
+    const r = await api('/dataTypes/steps/dataPoints:dailyRollUp', { method: 'POST', body: JSON.stringify(body) });
     const out = {};
     for (const p of r.rollupDataPoints || []) {
       const k = dayOf(p.civilStartTime);
@@ -92,7 +115,7 @@
       const q = new URLSearchParams({ pageSize: '25' });
       if (filtered) q.set('filter', `exercise.interval.civil_start_time >= "${from}T00:00:00"`);
       if (token) q.set('pageToken', token);
-      return api('/exercise/dataPoints:reconcile?' + q);
+      return api('/dataTypes/exercise/dataPoints:reconcile?' + q);
     };
     let filtered = true, token = '', pages = 0;
     while (pages < 6) {
@@ -144,6 +167,7 @@
     const coins0 = Eng.state.coins, xp0 = Eng.state.xp;
     let steps = 0, workouts = 0;
     try {
+      if (opts.first) await api('/identity'); // says clearly when the Google Health app was never set up
       const [daily, list] = await Promise.all([fetchSteps(yest, today), fetchWorkouts(yest)]);
       const sessionSteps = {};
       for (const w of list.sort((a, b) => a.start - b.start)) {
@@ -167,7 +191,7 @@
     } catch (e) {
       G.error = e.auth ? null : e.message;
       if (e.auth && opts.interactive) G.connect(true);
-      else if (G.onResult && opts.interactive) G.onResult({ error: e.auth ? 'Google sign-in expired. Tap Sync to sign in again.' : e.message }, opts);
+      else if (G.onResult && (opts.interactive || e.code)) G.onResult({ error: e.auth ? 'Google sign-in expired. Tap Sync to sign in again.' : e.message, code: e.code }, opts);
       return null;
     } finally {
       G.busy = false; changed();
@@ -181,7 +205,7 @@
       const p = pending; pending = null;
       if (p.ok) G.sync({ interactive: true, first: p.first });
       else if (p.silent && /interaction_required|login_required|consent_required/.test(p.error || '')) G.connect(false); // needs the consent screen once
-      else if (G.onResult) G.onResult({ error: p.error === 'access_denied' ? 'Google Health access was not granted.' : `Google sign-in failed (${p.error}).`, denied: p.error === 'access_denied' }, {});
+      else if (G.onResult) G.onResult({ error: `Google sign-in failed (${p.error}).`, code: p.error }, {});
       return;
     }
     G.auto();

@@ -723,19 +723,21 @@
   function healthStrip() {
     const G = A.health, H = S().health;
     if (!G.configured || !H.linked) return `<div class="sync-strip"><div>${GH_I}<b>Google Health</b><small>Import steps and workouts from your phone, Fitbit or Pixel Watch automatically.</small></div>
-      <button class="btn sm primary" data-a="ghConnect">Connect</button></div>`;
+      <button class="btn sm primary" data-a="ghConnect">${G.configured ? 'Connect' : 'Set up'}</button></div>`;
     return `<div class="sync-strip"><div>${GH_I}<b>Google Health</b><small>${G.busy ? 'Syncing…' : H.lastSync ? `Synced ${ago(H.lastSync)}` : 'Not synced yet'}${G.error ? ` · <span class="bad-t">${esc(G.error)}</span>` : ''}</small></div>
       <button class="btn sm ghost" data-a="ghSync" ${G.busy ? 'disabled' : ''}>⟳ Sync</button></div>`;
   }
   function healthPanel() {
     const G = A.health, H = S().health;
-    const guide = cls => `<button class="btn ${cls}" data-a="guide" data-id="google">How to connect</button>`;
-    const body = H.linked
-      ? `<p class="small">${GH_I} Connected. ${H.lastSync ? `Last sync ${ago(H.lastSync)}.` : ''} ARISE syncs when you open it while Google’s sign-in is fresh (about an hour); after that, tap Sync and Google signs you straight back in.</p>
-         <div class="row-btns wrap"><button class="btn ghost" data-a="ghSync" ${G.busy ? 'disabled' : ''}>⟳ Sync now</button><button class="btn ghost" data-a="ghDisconnect">Disconnect</button>${guide('ghost')}</div>`
-      : `<p class="small">Import today’s and yesterday’s steps and workouts from Google Health: your phone’s steps (through the Google Health app and Health Connect), Fitbit and Pixel Watch.</p>
-         <div class="row-btns wrap"><button class="btn primary" data-a="ghConnect">Connect Google Health</button>${G.configured ? '<button class="btn ghost" data-a="askGoogle">Ask for access</button>' : ''}${guide('ghost')}</div>
-         ${G.configured ? '<p class="muted small">Google says “Access blocked”? Tap <b>Ask for access</b> and the owner adds your Gmail.</p>' : ''}`;
+    const help = '<button class="btn ghost" data-a="gHelp">Help</button>';
+    let body;
+    if (H.linked) body = `<p class="small">${GH_I} Connected. ${H.lastSync ? `Last sync ${ago(H.lastSync)}.` : ''} ARISE syncs when you open it while Google’s sign-in is fresh (about an hour); after that, tap Sync and Google signs you straight back in.</p>
+         <div class="row-btns wrap"><button class="btn ghost" data-a="ghSync" ${G.busy ? 'disabled' : ''}>⟳ Sync now</button><button class="btn ghost" data-a="ghDisconnect">Disconnect</button>${help}</div>`;
+    else if (G.configured) body = `<p class="small">${GH_I} Your Client ID is saved. Tap <b>Connect</b> and sign in with the Gmail you added as a tester.</p>
+         <div class="row-btns wrap"><button class="btn primary" data-a="ghConnect">Connect Google Health</button><button class="btn ghost" data-a="gSetup">Setup steps</button>${help}</div>`;
+    else body = `<p class="small">Import today’s and yesterday’s steps and workouts from Google Health: your phone’s steps (through the Google Health app and Health Connect), Fitbit and Pixel Watch.</p>
+         <p class="muted small">Google needs a one-time setup first, about 10 minutes. ARISE takes you through it one step at a time.</p>
+         <div class="row-btns wrap"><button class="btn primary" data-a="ghConnect">Set up Google Health</button></div>`;
     return panel('Google Health', body + '<p class="muted small">Read-only access to activity data. Steps count as walking outside your workouts; each workout is imported once with its intensity taken from your average heart rate. Don’t also log the same steps by hand.</p>');
   }
 
@@ -929,13 +931,22 @@
     const root = $('#win-root');
     if (!o) { winOpen = false; winTag = null; root.innerHTML = ''; return; }
     winOpen = true; winTag = o.tag || null;
-    root.innerHTML = `<div class="overlay"><div class="syswin ${o.cls || ''}" role="alertdialog" aria-modal="true" aria-labelledby="sw-t">
+    root.innerHTML = winHTML(o);
+    setTimeout(() => { const b = $('[data-a="winOk"]', root); if (b) b.focus(); }, 50);
+  }
+  const winHTML = o => `<div class="overlay"><div class="syswin ${o.cls || ''}" role="alertdialog" aria-modal="true" aria-labelledby="sw-t">
       <div class="sys-head">◈ SYSTEM</div>
       ${o.bigHTML || (o.big ? `<div class="sys-big">${esc(o.big)}</div>` : '')}
       <h2 id="sw-t">${esc(o.title)}</h2>
       ${o.html || `<p>${esc(o.body || '')}</p>`}
       <button class="btn ${o.okCls || 'primary'} block" data-a="winOk">${esc(o.ok || 'OK')}</button></div></div>`;
-    setTimeout(() => { const b = $('[data-a="winOk"]', root); if (b) b.focus(); }, 50);
+  // Swap the content of the open window (the setup steps move forward without closing).
+  function redrawWin(o) {
+    const root = $('#win-root');
+    winTag = o.tag || null;
+    root.innerHTML = winHTML(o);
+    const sw = $('.syswin', root); if (sw) sw.scrollTop = 0;
+    setTimeout(() => { const b = $('.gs-go, [data-a="gsGo"]:last-of-type, [data-a="winOk"]', root); if (b) b.focus(); }, 50);
   }
   function toast(text, tone = '') {
     const el = document.createElement('div');
@@ -947,53 +958,90 @@
     setTimeout(() => el.classList.add('out'), 2800);
     setTimeout(() => el.remove(), 3300);
   }
-  /* ----- "How to connect" guide for Google Health, shown as System windows.
-     The links in them are this copy's real address, so the owner can paste them straight into
-     Supabase / GitHub / Google Cloud. ----- */
+  /* ----- Google Health setup: one step per window, each with a button straight to the right Google page.
+     The copy boxes show this copy's real address, so they can be pasted into Google Cloud as they are. ----- */
   function appLinks() {
     const web = /^https?:$/.test(location.protocol);
     const origin = web ? location.origin : 'https://<your-username>.github.io';
-    return { origin, app: web ? origin + location.pathname.replace(/index\.html$/, '') : origin + '/ARISE/', web };
+    return { origin, app: web ? A.health.redirectUri() : origin + '/ARISE/', web };
   }
   const urlRow = t => `<span class="url-row"><code>${esc(t)}</code><button class="btn sm ghost" data-a="copyText" data-t="${esc(t)}" aria-label="Copy ${esc(t)}">Copy</button></span>`;
-  const guideState = (ok, text) => `<p class="g-state ${ok ? 'good-t' : 'warn-t'}">${ok ? '✔' : '⚠'} ${text}</p>`;
-  // Google Health: what players do, and the owner's one-time setup.
-  function connectGuide() {
+  const GS_KEY = 'arise.gsetup.step', GC = 'https://console.cloud.google.com/';
+  const GS = { app: 0, project: 1, api: 2, consent: 3, testers: 4, scope: 5, client: 6, paste: 7 };
+  function gsSteps() {
     const { origin, app, web } = appLinks();
-    const where = web && !/\.github\.io$/.test(location.hostname)
-      ? `<p class="muted">These links use the address you opened ARISE from (<code>${esc(origin)}</code>). If you use the GitHub Pages address, use that one instead.</p>` : '';
-    let html;
-    const G = A.health, H = S().health;
-    html = (!G.configured ? guideState(false, 'Not set up in this copy yet. The app owner does <b>Part B</b> once (about 15 minutes). After that, everyone on the test-user list just does <b>Part A</b>.')
-      : H.linked ? guideState(true, 'Connected. Steps and workouts import automatically; tap <b>⟳ Sync</b> any time.')
-      : guideState(true, 'This copy is ready. Make sure the owner added your Google account as a test user, then do <b>Part A</b>.')) + `
-    <h3>A · Connect your Google account (everyone)</h3>
-    <ol class="steps">
-      <li>Tap <b>Ask for access</b> (Journal → Settings → Google Health) to send the owner your Gmail. They add it as a <b>test user</b> (Part B, step 4). Without it, Google says “Access blocked”.</li>
-      <li>On your phone, install the <b>Google Health</b> app (or use a Fitbit / Pixel Watch) and let it sync once. On Android, turn on <b>Health Connect</b> so the phone’s own step count flows in. (Google Fit’s API shuts down at the end of 2026, so ARISE reads Google Health instead.)</li>
-      <li>In ARISE tap <b>Log → Train → Connect</b>, or <b>Journal → Settings → Google Health → Connect Google Health</b>.</li>
-      <li>Choose a <b>personal</b> Google account (work and school accounts aren’t supported). If Google says it hasn’t verified the app, tap <b>Continue</b>, then allow read access to activity and fitness data.</li>
-      <li>You land back in ARISE and today’s and yesterday’s steps and workouts import straight away. Later it syncs when you open the app, or tap <b>⟳ Sync</b>.</li>
-    </ol>
-    <p>Read-only: ARISE never changes your Google data and keeps what it imports on this device. Each workout is imported once; steps outside workouts count as walking, so don’t also log them by hand.</p>
-    <h3>B · One-time setup (app owner)</h3>
-    <ol class="steps">
-      <li>Open <b>console.cloud.google.com</b> → project picker → <b>New project</b> (for example “arise”).</li>
-      <li><b>APIs &amp; Services → Library</b>: search <b>Google Health API</b> → <b>Enable</b>.</li>
-      <li><b>Google Auth Platform → Branding</b>: app name ARISE, your support email, and home page ${urlRow(app)}</li>
-      <li><b>Audience</b>: user type <b>External</b>, publishing status <b>Testing</b>. Under <b>Test users</b>, add the Gmail address of everyone who will connect (up to 100).</li>
-      <li><b>Data Access → Add or remove scopes</b>: add ${urlRow(G.scope)}</li>
-      <li><b>Clients → Create client → Web application</b>.<br>Authorized JavaScript origin: ${urlRow(origin)}Authorized redirect URI (exactly this, with the trailing slash): ${urlRow(app)}</li>
-      <li>Copy the <b>Client ID</b> (it ends in <code>.apps.googleusercontent.com</code>) into <code>js/config.js</code> as <code>googleClientId</code>. No client secret is needed; the client ID is safe to publish.</li>
-      <li>Bump <code>VERSION</code> in <code>sw.js</code>, commit and push, then open ARISE twice so the update loads.</li>
-    </ol>${where}
-    <h3>If something goes wrong</h3>
-    <table><tbody>
-      <tr><td>Google says <code>redirect_uri_mismatch</code></td><td>The redirect URI in the Google client must match the app address exactly, trailing slash and capitals included.</td></tr>
-      <tr><td>“Access blocked” or “app has not completed verification”</td><td>Add that Google account under <b>Audience → Test users</b>.</td></tr>
-      <tr><td>Connected, but no steps arrive</td><td>Open the Google Health (or Fitbit) app on the phone so it syncs, then tap <b>⟳ Sync</b>.</td></tr>
-    </tbody></table>`;
-    sysWin({ cls: 'manual guide', title: 'Connect Google Health', ok: 'Got it', html: `<div class="manual-body">${html}</div>` });
+    const notWeb = web ? '' : '<p class="warn-t small">⚠ Open ARISE from its web address (your GitHub Pages link) so these show the real address.</p>';
+    return [
+      { t: 'Set up the Google Health app', go: ['Find Google Health on Google Play', 'https://play.google.com/store/search?q=Google%20Health&c=apps'],
+        d: `<p>On your phone, install <b>Google Health</b>, tap <b>Sign in with Google</b> and pick your personal Gmail (work and school accounts don’t work). Let it finish setting up. Your steps reach Google through this app, so on Android allow <b>Health Connect</b> when it asks.</p>
+          <p class="muted small">iPhone: get it from the App Store. Already using it? Tap <b>Done, next</b>.</p>` },
+      { t: 'Make a Google Cloud project', go: ['Open Google Cloud', GC + 'projectcreate'],
+        d: `<p>Sign in with the same Gmail. Type <b>ARISE</b> as the project name and press <b>Create</b>. Wait until the name at the top of the page says <b>ARISE</b>.</p>
+          <p class="muted small">Steps 2 to 7 are easier on a computer: open your ARISE site there. If both use the same GitHub backup, the Client ID you paste there reaches this phone by itself.</p>` },
+      { t: 'Turn on the Google Health API', go: ['Open the Google Health API', GC + 'apis/library/health.googleapis.com'],
+        d: '<p>Check that the project at the top says <b>ARISE</b>, then press <b>Enable</b>.</p>' },
+      { t: 'Set up the sign-in screen', go: ['Open Google Auth Platform', GC + 'auth/overview'],
+        d: `<p>Press <b>Get started</b> and fill in the four short parts:</p>
+          <ol class="steps"><li>App name <b>ARISE</b>, support email: your Gmail → <b>Next</b></li><li>Audience: <b>External</b> → <b>Next</b></li><li>Contact email: your Gmail → <b>Next</b></li><li>Tick the agreement → <b>Continue</b> → <b>Create</b></li></ol>
+          <p class="muted small">No <b>Get started</b> button? It’s already done: tap <b>Done, next</b>.</p>` },
+      { t: 'Add yourself as a tester', go: ['Open Audience', GC + 'auth/audience'],
+        d: `<p>Under <b>Test users</b> press <b>Add users</b>, type your Gmail and press <b>Save</b>. Add anyone else who will connect on their own phone too.</p>
+          <p class="muted small">Leave the status on <b>Testing</b>. Google only lets in the Gmail addresses on this list.</p>` },
+      { t: 'Allow activity data', go: ['Open Data Access', GC + 'auth/scopes'],
+        d: `<p>Press <b>Add or remove scopes</b>. At the bottom, under <b>Manually add scopes</b>, paste this, press <b>Add to table</b>, then <b>Update</b> and <b>Save</b>:</p>${urlRow(A.health.scope)}` },
+      { t: 'Create the key', go: ['Open Create client', GC + 'auth/clients/create'],
+        d: `${notWeb}<p>Application type: <b>Web application</b>. Name: ARISE.</p>
+          <p>Under <b>Authorized JavaScript origins</b> press <b>Add URI</b> and paste:</p>${urlRow(origin)}
+          <p>Under <b>Authorized redirect URIs</b> press <b>Add URI</b> and paste:</p>${urlRow(app)}
+          <p>Press <b>Create</b>. Google shows your <b>Client ID</b>, ending in <code>.apps.googleusercontent.com</code>. Copy it (you don’t need the secret).</p>` },
+      { t: 'Paste the Client ID', last: true,
+        d: `<p>Paste the Client ID from the last step.</p>
+          <input id="g-cid" class="ask-mail" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="123…apps.googleusercontent.com" aria-label="Google Client ID" value="${esc(S().health.clientId || '')}">
+          <button class="btn primary block gs-go" data-a="gsSave">Save and connect</button>
+          <p class="muted small">Google then asks which account to use: pick the Gmail you added as a tester. If it says Google hasn’t verified ARISE, that’s normal for your own app: tap <b>Continue</b>, and leave the activity box ticked.</p>` },
+    ];
+  }
+  function googleSetup(step) {
+    const steps = gsSteps(), n = steps.length;
+    if (step == null) { try { step = +localStorage.getItem(GS_KEY) || 0; } catch (e) { step = 0; } }
+    step = U.clamp(step, 0, n - 1);
+    try { localStorage.setItem(GS_KEY, step); } catch (e) {}
+    const st = steps[step];
+    const dots = `<div class="gs-dots" aria-hidden="true">${steps.map((_, i) => `<i class="${i < step ? 'done' : i === step ? 'on' : ''}"></i>`).join('')}</div>`;
+    const go = st.go ? `<a class="btn primary block gs-go" href="${st.go[1]}" target="_blank" rel="noopener">${esc(st.go[0])} ↗</a>` : '';
+    const nav = `<div class="gs-nav">${step ? `<button class="btn ghost" data-a="gsGo" data-id="${step - 1}">‹ Back</button>` : '<span></span>'}${st.last ? '' : `<button class="btn ghost" data-a="gsGo" data-id="${step + 1}">Done, next ›</button>`}</div>`;
+    const o = { tag: 'g-setup', cls: 'gsetup', title: st.t, ok: 'Close (I’ll finish later)', okCls: 'ghost',
+      bigHTML: `<p class="gs-n">Step ${step + 1} of ${n}</p>${dots}`, html: `<div class="gs-body">${st.d}</div>${go}${nav}` };
+    if (winTag === 'g-setup') redrawWin(o); else sysWin(o);
+    if (step === GS.paste) setTimeout(() => { const i = $('#g-cid'); if (i && !i.value) i.focus(); }, 80);
+  }
+  // What went wrong, in plain words, with the step that fixes it.
+  function googleHelp(code) {
+    const step = (i, label) => `<button class="btn sm ghost" data-a="gsGo" data-id="${i}">${label || `Step ${i + 1}`}</button>`;
+    const row = (msg, fix, btn = '') => `<li><div><b class="gm">${msg}</b><span>${fix}</span></div>${btn}</li>`;
+    const table = `<ul class="g-help">
+      ${row('<code>redirect_uri_mismatch</code>', 'The two addresses in the key don’t match ARISE exactly.', step(GS.client))}
+      ${row('“Access blocked” or <code>access_denied</code>', 'Your Gmail isn’t on the tester list.', step(GS.testers))}
+      ${row('<code>invalid_client</code> or <code>deleted_client</code>', 'The Client ID is wrong.', step(GS.paste, 'Paste again'))}
+      ${row('<code>invalid_scope</code>', 'Activity data isn’t allowed yet.', step(GS.scope))}
+      ${row('“Google hasn’t verified this app”', 'Normal for your own app: tap <b>Continue</b> (sometimes under <b>Advanced</b>).')}
+      ${row('Work or school account', 'Not supported: use a personal Gmail.')}
+      ${row('Connected, but no steps', 'Open the Google Health app so it syncs, then tap <b>⟳ Sync</b>.')}
+    </ul>`;
+    const again = '<button class="btn primary block" data-a="ghConnect">Try again</button>';
+    const W = {
+      returned: ['Google showed an error?', `<p>You came back from Google without connecting. Find the message Google showed:</p>${table}${again}`],
+      access_denied: ['Google didn’t let you in', `<p>Either <b>Cancel</b> was pressed, or this Gmail isn’t on the tester list yet (step ${GS.testers + 1}).</p>
+        <div class="row-btns wrap">${step(GS.testers, 'Add a tester')}<button class="btn sm ghost" data-a="askGoogle">Ask the owner instead</button></div>${again}`],
+      scope_missing: ['Activity access was left off', `<p>Connect again and keep the box <b>“See your Google Health activity and fitness data”</b> ticked. No box at all? Do step ${GS.scope + 1}.</p>
+        <div class="row-btns wrap">${step(GS.scope)}</div><button class="btn primary block" data-a="ghReconsent">Connect again</button>`],
+      not_linked: ['Set up the Google Health app first', `<p>This Google account isn’t linked to Google Health yet. On your phone, open the <b>Google Health</b> app, sign in with this same Gmail and finish setting up. Then tap Sync.</p>
+        <div class="row-btns wrap">${step(GS.app, 'Show me how')}</div><button class="btn primary block" data-a="ghSync">⟳ Sync now</button>`],
+      api_off: ['Turn on the Google Health API', `<p>The Google Health API is off in your Google Cloud project. Turn it on (step ${GS.api + 1}), wait a minute, then sync.</p>
+        <div class="row-btns wrap">${step(GS.api)}</div><button class="btn primary block" data-a="ghSync">⟳ Sync now</button>`],
+    };
+    const [title, html] = W[code] || ['Google Health help', `${code ? `<p class="warn-t small">Google said: <code>${esc(code)}</code></p>` : ''}<p>Find the message Google showed:</p>${table}`];
+    sysWin({ tag: 'g-help', big: '♥', title, html, ok: 'Close', okCls: 'ghost' });
   }
 
   function manual() {
@@ -1032,7 +1080,7 @@
       <h3>9 · Google Health</h3>
       <p>If this copy has it set up, connect Google Health (Log → Train) to import today’s and yesterday’s steps and workouts from your phone, Fitbit or Pixel Watch. Workouts get their intensity from your average heart rate; steps outside workouts count as walking. Entries are marked “Google Health”. Step-by-step setup: Journal → Settings → Google Health → How to connect.</p>
       <h3>10 · GitHub backup and Google Health</h3>
-      <p>Journal → Settings → <b>GitHub backup → Connect GitHub</b> saves your progress to a secret gist on your own GitHub account, a few seconds after every change. On a new phone, connect the same way (or tap <b>Restore from GitHub</b> on the first screen) to get everything back. <b>Google Health → Connect</b> imports your steps and workouts automatically.</p>
+      <p>Journal → Settings → <b>GitHub backup → Connect GitHub</b> saves your progress to a secret gist on your own GitHub account, a few seconds after every change. On a new phone, connect the same way (or tap <b>Restore from GitHub</b> on the first screen) to get everything back. <b>Google Health → Set up Google Health</b> walks you through Google’s one-time setup (about 10 minutes, one step per screen, with a button straight to each Google page); after that it imports your steps and workouts automatically.</p>
       <h3>11 · Reminders</h3>
       <p>Turn them on in Journal → Settings: a streak warning if you haven’t trained by your chosen hour, a Daily Quest nudge, and two repeating ones you can switch on and time yourself: drink water (every 30 min to 3 h until ${A.WATER_GOAL} glasses) and move (when nothing has been logged for that long), only between the hours you choose. They come while ARISE is open or was used recently; a fully closed app can’t send them.</p></div>`,
     });
@@ -1068,15 +1116,7 @@
       <p class="muted small center">Played before? Get your progress back. New here? Start below.</p><div class="or"><span>or start fresh</span></div>`;
   }
 
-  /* ----- not switched on yet, and asking the owner ----- */
-  // Shown when someone taps Connect Google Health before the owner has done the one-time setup.
-  function notReady() {
-    sysWin({ tag: 'not-ready', big: '♥', title: 'Google Health isn’t switched on yet',
-      html: `<p>The app owner turns it on once. Send them a quick request, then tap Connect again after they reply.</p>
-        <button class="btn primary block" data-a="askOwner" data-id="setup-google">📨 Ask the owner</button>
-        <button class="btn ghost block" data-a="ownerGuide">I’m the owner: setup steps</button>`,
-      ok: 'Later', okCls: 'ghost' });
-  }
+  /* ----- asking the owner (when someone else set up Google Health) ----- */
   // Google only lets in accounts the owner has added as test users.
   function askGoogle() {
     sysWin({ tag: 'ask-google', big: '♥', title: 'Ask for Google access',
@@ -1194,19 +1234,13 @@
     render();
   };
   H.askGoogle = () => askGoogle();
-  H.ownerGuide = () => { nextWin(); connectGuide(); };
   H.askOwner = el => {
     const id = el.dataset.id, app = appLinks().app, who = S().profile.name || 'an ARISE player';
-    let subject, text;
-    if (id === 'google-access') {
-      const mail = (($('#ask-gmail') || {}).value || '').trim();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) { toast('Enter the Gmail address you use with Google', 'bad'); return; }
-      subject = 'ARISE: please let me connect Google Health';
-      text = `Hi! It's ${who}. Please add my Google account ${mail} as a test user for ARISE so I can connect Google Health.\n\nGoogle Cloud console → Google Auth Platform → Audience → Test users → Add users.\n\n${app}`;
-    } else {
-      subject = 'ARISE: please switch on Google Health import';
-      text = `Hi! It's ${who}. Can you switch on the Google Health import in ARISE? It needs your one-time setup: open ARISE → Journal → Settings → Google Health → How to connect → Part B.\n\n${app}`;
-    }
+    if (id !== 'google-access') return;
+    const mail = (($('#ask-gmail') || {}).value || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) { toast('Enter the Gmail address you use with Google', 'bad'); return; }
+    const subject = 'ARISE: please let me connect Google Health';
+    const text = `Hi! It's ${who}. Please add my Google account ${mail} as a test user for ARISE so I can connect Google Health.\n\nGoogle Cloud console → Google Auth Platform → Audience → Test users → Add users.\n\n${app}`;
     nextWin();
     sendToOwner(subject, text);
   };
@@ -1228,7 +1262,20 @@
   H.openGoal = el => { const m = el.dataset.id, g = S().goals[m]; UI.sheet = { type: 'goal', m, target: g && !g.done ? g.target : '' }; renderSheet(); };
   H.clearGoal = el => { if (confirm('Remove this goal?')) { E.clearGoal(el.dataset.id); closeSheet(); toast('Goal removed'); } };
   H.delBody = el => { if (confirm('Delete this check-in? Rewards already paid are kept.')) E.deleteBody(el.dataset.id); };
-  H.ghConnect = () => (A.health.configured ? A.health.connect(false) : notReady());
+  H.ghConnect = () => { if (winOpen) nextWin(); if (A.health.configured) A.health.connect(false); else googleSetup(); };
+  H.ghReconsent = () => { nextWin(); A.health.connect(false, true); };
+  H.gSetup = () => googleSetup();
+  H.gHelp = () => googleHelp();
+  H.gsGo = el => { if (winTag !== 'g-setup') nextWin(); googleSetup(+el.dataset.id); };
+  H.gsSave = () => {
+    const id = (($('#g-cid') || {}).value || '').trim().replace(/\s+/g, '');
+    if (!A.health.validId(id)) { toast('That isn’t a Client ID yet: it ends in .apps.googleusercontent.com', 'bad'); return; }
+    E.setHealth({ clientId: id });
+    try { localStorage.removeItem(GS_KEY); } catch (e) {}
+    nextWin();
+    toast('Client ID saved. Opening Google…', 'good');
+    setTimeout(() => A.health.connect(false), 700);
+  };
   H.ghSync = () => A.health.sync({ interactive: true });
   H.ghDisconnect = async () => { if (confirm('Disconnect Google Health? Entries already imported stay.')) { await A.health.disconnect(); toast('Google Health disconnected'); } };
   H.remOn = async el => {
@@ -1238,7 +1285,6 @@
   };
   H.remOff = async () => { await A.reminders.disable(); toast('Reminders are off'); };
   H.remTest = async () => { if (!(await A.reminders.test())) toast('Could not show a notification. Check your browser settings.', 'bad'); };
-  H.guide = () => connectGuide();
   H.copyText = async el => {
     const t = el.dataset.t;
     try { await navigator.clipboard.writeText(t); toast('Copied', 'good'); }
@@ -1415,7 +1461,7 @@
   const Gh = A.health;
   Gh.onChange = () => { if ((UI.tab === 'log' && UI.logTab === 'train') || (UI.tab === 'journal' && UI.jTab === 'settings')) scheduleRender(); };
   Gh.onResult = (r, opts) => {
-    if (r.denied) { askGoogle(); return; } // not on the owner's test-user list, or the user said no
+    if (r.code) { googleHelp(r.code); return; } // a known problem: explain it and point at the fix
     if (r.error) { toast(r.error, 'bad'); return; }
     const parts = [];
     if (r.steps > 0) parts.push(`${fmt(r.steps)} steps`);

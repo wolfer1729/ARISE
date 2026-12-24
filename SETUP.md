@@ -6,7 +6,7 @@ ARISE uses only GitHub and Google. There is no other server or service.
 |---|---|---|
 | **The app** | Everything: logging, coins, quests, shop, stats, meals, reminders. Data stays on the device. | Part 1: host the files on GitHub Pages (about 5 minutes). |
 | **GitHub backup** | Your progress saved to a secret gist on your own GitHub account after every change. Restore it on a new phone or use two devices. | Nothing to set up. Each player connects in the app (Part 2, about 1 minute). |
-| **Google Health import** | Steps and workouts imported automatically from your phone, Fitbit or Pixel Watch. | Part 3: a free Google Cloud project and one client ID, done once by the app owner (about 15 minutes). |
+| **Google Health import** | Steps and workouts imported automatically from your phone, Fitbit or Pixel Watch. | Part 3: a free Google Cloud project and one Client ID, once (about 10 minutes). The app walks you through it step by step. |
 
 ---
 
@@ -62,32 +62,32 @@ It runs entirely in the browser. Google sign-in gives the page a read-only token
 - Every workout is imported once. Its intensity comes from your average heart rate when the watch recorded one.
 - Steps outside workouts count as walking. That entry only grows as you walk more, so nothing is counted twice.
 
-### 3.1 Create the Google Cloud project
-1. Open <https://console.cloud.google.com/> → project picker → **New project** (e.g. `arise`).
-2. **APIs & Services → Library**, search **Google Health API** and click **Enable**.
+### 3.1 Let the app walk you through it
+Open ARISE from its GitHub Pages address, then **Journal → Settings → Google Health → Set up Google Health**. It shows one step per screen, with a button that opens the right Google page and copy buttons for the exact values. Leave at any step: it remembers where you were.
 
-### 3.2 Consent screen (Google Auth Platform)
-1. **Google Auth Platform → Branding**: app name `ARISE`, your support email. Home page `https://<your-username>.github.io/ARISE/`.
-2. **Audience**: User type **External**, Publishing status **Testing**. Under **Test users**, add the Google account of everyone who will connect (you, and anyone you share the app with), up to 100.
-3. **Data Access → Add or remove scopes**: add `https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly` (read-only activity and fitness).
+1. **Google Health app:** install it on your phone and **Sign in with Google** using a personal Gmail. The API only works for accounts linked there, and phone steps reach Google through it (on Android, allow Health Connect).
+2. **Project:** [create a Google Cloud project](https://console.cloud.google.com/projectcreate) named `ARISE`.
+3. **API:** [enable the Google Health API](https://console.cloud.google.com/apis/library/health.googleapis.com).
+4. **Sign-in screen:** [Google Auth Platform](https://console.cloud.google.com/auth/overview) → **Get started**: app name `ARISE`, your Gmail, audience **External**.
+5. **Testers:** [Audience](https://console.cloud.google.com/auth/audience) → **Test users** → add your Gmail (and anyone else who will connect, up to 100). Leave the status on **Testing**.
+6. **Activity data:** [Data Access](https://console.cloud.google.com/auth/scopes) → **Add or remove scopes** → **Manually add scopes**: `https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly`.
+7. **Key:** [Create client](https://console.cloud.google.com/auth/clients/create) → **Web application**.
+   - Authorized JavaScript origin: `https://<your-username>.github.io`
+   - Authorized redirect URI: `https://<your-username>.github.io/ARISE/` (trailing slash and capitals exactly)
+   - Copy the **Client ID**. You don't need the secret.
+8. **Paste it** in the app and tap **Save and connect**. Pick the Gmail you added as a tester. Google says it hasn't verified ARISE: that's normal for your own app, so tap **Continue** and keep the activity box ticked.
 
-Google classes all Health scopes as *restricted*. In Testing mode that's fine for up to 100 named test users, and Google shows an "unverified app" notice on sign-in (**Continue**). Opening it to everyone would need Google's verification and security review.
+Steps 2 to 7 are easier on a computer. The Client ID is saved with your progress, so with GitHub backup on, pasting it on one device sets up the others too.
 
-### 3.3 Create the client ID
-1. **Google Auth Platform → Clients → Create client → Web application**.
-2. **Authorized JavaScript origins:** `https://<your-username>.github.io` (and `http://localhost:8080` for local testing).
-3. **Authorized redirect URIs:** `https://<your-username>.github.io/ARISE/`. Include the trailing slash and the exact capitals. Add `http://localhost:8080/` for local testing.
-4. Create, and copy the **Client ID** (it ends in `.apps.googleusercontent.com`). You don't need the client secret.
+Google classes all Health scopes as *restricted*. Testing mode is fine for up to 100 named testers; opening it to everyone would need Google's verification and security review.
 
-### 3.4 Point the app at it
-Put the client ID in [`js/config.js`](js/config.js) as `googleClientId`, bump `VERSION` in `sw.js`, commit and push. The client ID is public by design.
+### 3.2 For everyone using your site (optional)
+Instead of each person pasting the Client ID, put it in [`js/config.js`](js/config.js) as `googleClientId`, bump `VERSION` in `sw.js`, commit and push. The Client ID is public by design. Each person still has to be on your test-user list. If Google turns someone away, they can tap **Ask the owner instead** to send you their Gmail (set `ownerEmail` in `js/config.js` to get it by email; that file is public).
 
-Other people ask for access from the app: **Settings → Google Health → Ask for access** sends you their Gmail in a ready-made message, and you add it under **Audience → Test users**. The message opens the phone's share menu. To have it go to you by email instead, set `ownerEmail` in `js/config.js`; that file is public, so anyone can read the address.
-
-### 3.5 Use it
-- **Log → Train → Google Health → Connect**, or **Journal → Settings → Google Health**. Sign in with a *personal* Google account that is on the test-user list. Google Workspace accounts aren't supported by the API.
-- ARISE syncs right away, then again whenever you open it while Google's token is fresh (about an hour). After that, tap **⟳ Sync**: Google signs you straight back in without asking again.
+### 3.3 Use it
+- **Log → Train → Google Health**, or **Journal → Settings → Google Health**. ARISE syncs right away, then again whenever you open it while Google's token is fresh (about an hour). After that, tap **⟳ Sync**: Google signs you straight back in.
 - Imported entries are marked *Google Health* in the log. Don't also log the same steps by hand.
+- Something wrong? **Settings → Google Health → Help** explains Google's error messages and opens the step that fixes each one. ARISE also opens it by itself when it recognises the problem.
 
 ---
 
@@ -99,7 +99,9 @@ Other people ask for access from the app: **Settings → Google Health → Ask f
 | "This GitHub key can't save gists" | The key was made without the Gists permission. Tap **Create key on GitHub** again and use the new key. |
 | "Your GitHub key expired or was deleted" | Tap **Connect again** in Settings and make a new key. Your progress on the device is safe. |
 | Old version keeps loading | Bump `VERSION` in `sw.js`, push, then open the app twice (the update applies on the next launch). |
-| Google sign-in says `redirect_uri_mismatch` | The redirect URI in the Google client must match the app address exactly, e.g. `https://<you>.github.io/ARISE/` with the trailing slash. |
-| Google says "access blocked" / "app has not completed verification" | Add that Google account under **Audience → Test users**. |
+| Google says `redirect_uri_mismatch` | The two addresses in the Google client (step 7) must match the app address exactly, e.g. `https://<you>.github.io/ARISE/` with the trailing slash. |
+| Google says "Access blocked" or `access_denied` | Add that Google account under **Audience → Test users** (step 5). |
+| Google says `invalid_client` | The Client ID is wrong: paste it again (step 8). |
+| "This Google account isn't linked to Google Health yet" | Open the Google Health app on the phone and sign in with the same Gmail (step 1). |
 | Connected, but no steps arrive | Open the Google Health (or Fitbit) app on the phone once so it syncs, then tap **⟳ Sync**. Phone steps reach Google's servers through that app. |
 | Lost progress after clearing browser data | Tap **Restore from GitHub** on the first screen, or **Journal → Settings → Import backup**. |
