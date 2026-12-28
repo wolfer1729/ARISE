@@ -418,6 +418,15 @@ small .gh-i { width: 12px; height: 12px; vertical-align: -1px; }
 .e-v small { display: block; font-size: 11px; font-weight: 500; color: var(--text2); }
 .entry .x, .sheet-head .x { width: 30px; height: 30px; border-radius: 8px; color: var(--text3); flex: none; }
 .entry .x:hover { color: var(--bad); background: var(--surface3); }
+.entry .x.ed { margin-right: -6px; }
+.entry .x.ed:hover { color: var(--c1); }
+.day-chips { margin-top: 6px; }
+.field.when-mini { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.when-mini b { color: var(--text); }
+.time-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 6px; font-size: 13px; color: var(--text2); }
+.time-row input { height: 36px; padding: 0 10px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line2); color: var(--text); font: 15px var(--body); color-scheme: dark; }
+.day-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--c1) 45%, transparent); background: color-mix(in srgb, var(--c1) 10%, transparent); font-size: 14px; }
 .entry.sys .e-b b { font-weight: 500; color: var(--text2); white-space: normal; }
 
 /* ---------- shop ---------- */

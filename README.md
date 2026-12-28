@@ -13,6 +13,7 @@ A leveling-system RPG for real life. Every workout, sport or walk earns **coins 
 | | |
 |---|---|
 | **Activity logging** | 33 activities across Strength, Cardio, Sports & Play, Mind & Body and Outdoor, plus steps and custom activities. Duration slider, 4 intensity levels, and a live preview of coins, XP, Rift damage and kcal before you log. |
+| **Earlier days** | Forgot to log? Add an activity to any of the last 7 days (pick the day and time), and edit or delete activities from that week. Coins, XP, stats and the streak follow, and an idle-day penalty is refunded once that day has training. Edits keep their original crit and Elixir, so nothing can be re-rolled. |
 | **Junk-food penalties** | 22 common junk foods (soda, burgers, pizza, samosa, mithai, beer…) plus a custom option. The penalty scales with calories, unhealthiness (1–10), portion size and bingeing. It shows how many minutes of running would earn the coins back. |
 | **Meals & recovery** | Breakfast, lunch and dinner count as healthy by default; you only log junk, and it replaces the meal you pick. Each healthy meal pays coins, XP and VIT at midnight. Water tracking. Logging 7–9.5 h of sleep gives a "Well Rested" +10% XP buff. |
 | **Stats** | STR, AGI, END, VIT, MND grow by themselves from what you log (no points to hand out), each with a real effect: Rift damage, crit chance, bonus coins, junk resistance, bonus XP. |

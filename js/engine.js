@@ -311,16 +311,16 @@
     }
     const today = p.day || U.dayKey(); // imports can land on yesterday
     const raw = (def.met * min * imult) / 10;
-    const ep = diminish(E.day(today).raw, raw);
+    const ep = diminish(Math.max(0, E.day(today).raw - (p.minusRaw || 0)), raw); // minusRaw: the entry being edited
     const d = E.derived(), b = d.b, cls = E.classInfo();
     const classBonus = cls.key === 'balanced' ? cls.perk : cls.stats.includes(primaryStat(def.stats)) ? cls.perk : 0;
     const streakB = E.streakBonus();
     const coinMult = 1 + b.coin + (b.coinCat[def.cat] || 0) + d.endCoin + classBonus + streakB;
     const rested = E.isRested(today) ? 0.10 : 0;
-    const elixir = S.effects.elixir > 0 && !p.noElixir;
+    const elixir = p.keepElixir != null ? !!p.keepElixir : S.effects.elixir > 0 && !p.noElixir; // an edit keeps the original's
     const debt = S.coins < 0;
     const xpMult = (1 + b.xp + (b.xpCat[def.cat] || 0) + d.mndXP + rested) * (debt ? 0.8 : 1) * (elixir ? 2 : 1);
-    const riftOpen = S.rift && !S.rift.cleared;
+    const riftOpen = S.rift && !S.rift.cleared && U.weekKey(today) === S.rift.week; // last week's workout can't hit this week's Rift
     const dmgBase = riftOpen ? Math.max(1, ep * 2 * (1 + d.strDmg) * (1 + d.atk / 100) * (1 + b.rift)) : 0;
     const gains = {};
     for (const s in def.stats) gains[s] = +(ep * def.stats[s]).toFixed(2);
@@ -355,9 +355,10 @@
   };
 
   /* ---------- XP / coins ---------- */
+  let levelFloor = 0; // during an edit: the level before it, so undoing and redoing an entry doesn't announce a level-up again
   function gainXP(x) {
     if (!x) return;
-    const before = E.level();
+    const before = Math.max(E.level(), levelFloor);
     S.xp = Math.max(0, S.xp + x);
     const after = E.level();
     if (after > before) {
@@ -429,8 +430,8 @@
     if (!c || (c.def.kind === 'steps' && c.steps < 100)) return null;
     const today = p.day || U.dayKey(), ts = p.ts || Date.now();
     let dmg = S.rift && U.weekKey(today) === S.rift.week ? c.dmg : 0, crit = false; // no damage to this week's Rift from last week's workout
-    if (dmg > 0 && Math.random() < c.crit) { dmg *= 2; crit = true; }
-    if (c.elixir) S.effects.elixir--;
+    if (dmg > 0 && (p.crit != null ? p.crit : Math.random() < c.crit)) { dmg *= 2; crit = true; } // an edit keeps its crit: no re-rolling
+    if (c.elixir && p.keepElixir == null) S.effects.elixir--;
     for (const s in c.gains) S.statXP[s] += c.gains[s];
     const e = {
       id: U.uid(), t: 'act', ts, day: today, src: p.src || undefined, extId: p.extId || undefined, actId: c.def.id, name: c.def.name, icon: c.def.icon, cat: c.def.cat,
@@ -451,7 +452,8 @@
     if (h >= 22) st.night = true;
     gainXP(e.xp);
     damageRift(dmg);
-    if (!wasActive && E.todayCounts()) emit({ type: 'toast', tone: 'good', text: `🔥 Streak secured: ${E.streak()} day${E.streak() === 1 ? '' : 's'}` });
+    if (!wasActive && E.todayCounts() && !p.quiet) emit({ type: 'toast', tone: 'good', text: `🔥 Streak secured: ${E.streak()} day${E.streak() === 1 ? '' : 's'}` });
+    if (today !== U.dayKey()) fixPenalty(today);
     postAction();
     return e;
   };
@@ -488,14 +490,55 @@
     postAction();
   };
 
-  E.canDelete = e => e && (e.t === 'act' || e.t === 'junk' || e.t === 'food') && e.day === U.dayKey();
+  /* ---------- earlier days: activities can be added, edited and deleted for the last EDIT_DAYS days ---------- */
+  const EDIT_DAYS = 7;
+  E.EDIT_DAYS = EDIT_DAYS;
+  E.editableDay = k => !!k && k <= U.dayKey() && k >= U.addDays(U.dayKey(), -(EDIT_DAYS - 1));
+  // Junk and meals stay today-only: earlier days' meals and vow were already settled at midnight.
+  E.canDelete = e => !!e && ((e.t === 'act' && e.src !== 'gh-steps' && E.editableDay(e.day)) || ((e.t === 'junk' || e.t === 'food') && e.day === U.dayKey()));
+  E.canEdit = e => !!e && e.t === 'act' && !e.src && E.editableDay(e.day); // imports come from Google Health: delete only
   E.deleteEntry = function (id) {
     const e = S.log.find(x => x.id === id);
-    if (!E.canDelete(e) || e.src === 'gh-steps') return false; // synced step totals are managed by the import
+    if (!E.canDelete(e)) return false; // synced step totals are managed by the import
     removeEntry(e);
+    if (e.day !== U.dayKey()) fixPenalty(e.day);
     postAction();
     return true;
   };
+  // Change an activity: undo it, then log it again with the new details (same day unless p.day moves it).
+  E.editActivity = function (id, p) {
+    const e = S.log.find(x => x.id === id);
+    const day = (p && p.day) || (e && e.day);
+    if (!E.canEdit(e) || !E.editableDay(day)) return null;
+    const q = Object.assign({}, p, { day, ts: p.ts || e.ts, keepElixir: !!e.elixir, crit: !!e.crit, quiet: true });
+    const c = E.calcActivity(Object.assign({}, q, { minusRaw: day === e.day ? e.raw : 0 }));
+    if (!c || (c.def.kind === 'steps' && c.steps < 100)) return null;
+    levelFloor = E.level();
+    try {
+      removeEntry(e);
+      const ne = E.logActivity(q);
+      if (e.day !== day && e.day !== U.dayKey()) { fixPenalty(e.day); postAction(); }
+      return ne;
+    } finally { levelFloor = 0; }
+  };
+  // An earlier, already-settled day gained (or lost) all its training: give back (or charge again) its idle-day penalty.
+  function fixPenalty(k) {
+    const r = S.days[k];
+    if (!r || !r.settled) return;
+    const pen = S.log.find(x => x.t === 'sys' && x.kind === 'penalty' && x.day === k);
+    const label = U.parseDay(k).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    if (pen && E.day(k).min > 0) {
+      S.coins -= pen.coins; // stored as a negative amount
+      S.log.splice(S.log.indexOf(pen), 1);
+      reindex();
+      r.penaltyBack = -pen.coins;
+      emit({ type: 'toast', tone: 'good', text: `↩ ${label}: idle-day penalty refunded, +${-pen.coins} coins` });
+    } else if (!pen && r.penaltyBack && E.day(k).min === 0) {
+      sysLog('penalty', 'Penalty: no training logged', -r.penaltyBack, 0, k);
+      emit({ type: 'toast', tone: 'bad', text: `${label} has no training again: idle-day penalty −${r.penaltyBack} coins` });
+      delete r.penaltyBack;
+    }
+  }
   function removeEntry(e) {
     const i = S.log.indexOf(e);
     if (i < 0) return;

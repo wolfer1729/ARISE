@@ -10,7 +10,7 @@
 
   const UI = (A.ui = {
     tab: 'status', logTab: 'train', cat: 'all', shopTab: 'weapons', jTab: 'overview',
-    sheet: null, lastAct: {}, bodyM: 'weight', bodyRange: '90', statMoves: {}, statTimer: 0,
+    sheet: null, lastAct: {}, logDay: null, bodyM: 'weight', bodyRange: '90', statMoves: {}, statTimer: 0,
   });
 
   /* ================= sound & haptics ================= */
@@ -56,6 +56,17 @@
   const avatar = (url, fallback, cls = '') =>
     /^https:\/\//.test(url || '') ? `<img class="av ${cls}" src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="av ${cls}">${esc(fallback)}</span>`;
   const timeOf = ts => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const hmOf = ts => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  // A day plus "HH:MM" as a timestamp, never later than now.
+  const tsOf = (k, hm) => {
+    const d = U.parseDay(k), [h, m] = String(hm || '').split(':').map(Number);
+    if (Number.isFinite(h)) d.setHours(h, Number.isFinite(m) ? m : 0); else d.setHours(12);
+    return Math.min(d.getTime(), Date.now());
+  };
+  const editDays = () => Array.from({ length: E.EDIT_DAYS }, (_, i) => U.addDays(U.dayKey(), -i));
+  const chipDay = k => (k === U.dayKey() ? 'Today' : k === U.addDays(U.dayKey(), -1) ? 'Yesterday'
+    : `${U.parseDay(k).toLocaleDateString('en-US', { weekday: 'short' })} ${U.parseDay(k).getDate()}`);
+  const penaltyOn = k => S().log.some(x => x.t === 'sys' && x.kind === 'penalty' && x.day === k);
   const dayLabel = k => {
     const t = U.dayKey();
     if (k === t) return 'Today';
@@ -338,6 +349,7 @@
   VIEWS.log = function () {
     let h = seg([{ id: 'train', name: '🏃 Train' }, { id: 'eat', name: '🍔 Eat' }, { id: 'recover', name: '😴 Recover' }], UI.logTab, 'logTab', 'big');
     if (UI.logTab === 'train') {
+      if (UI.logDay && UI.logDay !== U.dayKey()) h += `<div class="day-banner"><span>Adding to <b>${esc(dayLabel(UI.logDay))}</b>: pick what you did.</span><button class="btn sm ghost" data-a="logDayOff">Today instead</button></div>`;
       h += healthStrip();
       const cats = [{ id: 'all', name: 'All' }].concat(A.CATEGORIES.map(c => ({ id: c.id, name: `${c.icon} ${c.name}` })));
       const acts = A.ACTIVITIES.filter(a => UI.cat === 'all' || a.cat === UI.cat || a.kind === 'custom');
@@ -390,7 +402,7 @@
 
   function todayLog() {
     const t = U.dayKey();
-    const items = S().log.filter(e => e.day === t && e.t !== 'sys').slice().reverse();
+    const items = S().log.filter(e => e.day === t && e.t !== 'sys').sort((a, b) => b.ts - a.ts);
     if (!items.length) return panel('Today’s log', '<p class="muted">Nothing logged yet today. The System is watching…</p>');
     return panel('Today’s log', `<ul class="entries">${items.map(entryRow).join('')}</ul>`);
   }
@@ -414,7 +426,8 @@
       <span class="e-ic">${e.t === 'sys' ? '◈' : esc(e.icon)}</span>
       <div class="e-b"><b>${esc(e.t === 'sys' ? e.text : e.name)}</b><small>${timeOf(e.ts)}${detail ? ' · ' + detail : ''}</small></div>
       <div class="e-v">${val}</div>
-      ${E.canDelete(e) && e.src !== 'gh-steps' ? `<button class="x" data-a="del" data-id="${e.id}" aria-label="Delete entry">✕</button>` : ''}
+      ${E.canEdit(e) ? `<button class="x ed" data-a="editEntry" data-id="${e.id}" aria-label="Edit entry">✎</button>` : ''}
+      ${E.canDelete(e) ? `<button class="x" data-a="del" data-id="${e.id}" aria-label="Delete entry">✕</button>` : ''}
     </li>`;
   }
 
@@ -494,9 +507,13 @@
     } else if (UI.jTab === 'body') {
       h += bodyView();
     } else if (UI.jTab === 'history') {
+      h += panel('Forgot to log?', `<p class="muted small">Add an activity to any of the last ${E.EDIT_DAYS} days. Tap ✎ on an activity to fix it, ✕ to delete it.</p>
+        <div class="chips">${editDays().map(k => `<button class="chip-btn" data-a="addForDay" data-id="${k}">${esc(chipDay(k))}${penaltyOn(k) ? ' ⚠' : ''}</button>`).join('')}</div>
+        ${editDays().some(penaltyOn) ? '<p class="muted small">⚠ That day cost you an idle-day penalty: adding what you did refunds it.</p>' : ''}`);
       const byDay = {};
-      s.log.slice(-250).reverse().forEach(e => (byDay[e.day] = byDay[e.day] || []).push(e));
-      const days = Object.keys(byDay);
+      s.log.slice(-250).forEach(e => (byDay[e.day] = byDay[e.day] || []).push(e));
+      const days = Object.keys(byDay).sort().reverse(); // newest day first, even when an earlier day was just filled in
+      days.forEach(k => byDay[k].sort((a, b) => b.ts - a.ts));
       h += days.length ? days.map(k => {
         const d = E.day(k);
         return panel(dayLabel(k), `<ul class="entries">${byDay[k].map(entryRow).join('')}</ul>`, { right: `<span class="muted">${fmt(d.min)} min · ${U.signed(d.coins)} coins</span>` });
@@ -809,7 +826,7 @@
 
   SHEETS.act = function () {
     const sh = UI.sheet, a = A.ACT_BY_ID[sh.actId];
-    let h = `<div class="sheet-head"><span class="sh-ic">${a.icon}</span><div><b>${a.kind === 'custom' ? 'Custom activity' : a.name}</b>
+    let h = `<div class="sheet-head"><span class="sh-ic">${a.icon}</span><div><b>${sh.editId ? 'Edit: ' : ''}${a.kind === 'custom' ? 'Custom activity' : a.name}</b>
       <small>${a.kind === 'custom' ? 'Base MET 5.0' : `MET ${a.met.toFixed(1)}`} · ${catName(a.cat)}${a.note ? ' · ' + a.note : ''}</small></div>
       <button class="x" data-a="closeSheet" aria-label="Close">✕</button></div>`;
     if (a.kind === 'custom') {
@@ -826,14 +843,31 @@
         <div class="field">Intensity${seg(A.INTENSITY.map(i => ({ id: i.id, name: `${i.name} ×${i.mult}` })), sh.inten, 'setInten')}
         <small class="muted">${A.INTENSITY_BY_ID[sh.inten].hint}</small></div>`;
     }
+    const past = sh.day !== U.dayKey();
+    if (!past && !sh.editId && !sh.whenOpen) h += `<div class="field when-mini"><span>When: <b>today, now</b></span><button class="btn sm ghost" data-a="whenOpen">Earlier day?</button></div>`;
+    else h += `<div class="field">When
+        <div class="chips day-chips">${editDays().map(k => `<button class="chip-btn ${sh.day === k ? 'on' : ''}" data-a="setDay" data-id="${k}">${esc(chipDay(k))}</button>`).join('')}</div>
+        <label class="time-row">Time <input type="time" data-in="time" data-raw value="${esc(sh.time)}" aria-label="Time of the activity"></label>
+        ${past ? `<small class="muted">For ${esc(dayLabel(sh.day))}: coins, XP, stats and your streak count as if you had logged it then${penaltyOn(sh.day) ? ', and that day’s idle-day penalty is refunded' : ''}. That day’s Daily Quests stay as they were.</small>` : ''}</div>`;
     h += `<div id="preview" class="preview">${PREVIEWS.act()}</div>
-      <button class="btn primary block big" data-a="confirmAct">Log activity</button>`;
+      <button class="btn primary block big" data-a="confirmAct">${sh.editId ? 'Save changes' : past ? `Add to ${esc(chipDay(sh.day))}` : 'Log activity'}</button>
+      ${sh.editId ? '<button class="btn ghost block" data-a="delEdit">Delete this activity</button>' : ''}`;
     return h;
   };
+  // What the sheet sends to the engine (also used for the preview).
+  function actParams(sh) {
+    const orig = sh.editId && S().log.find(x => x.id === sh.editId);
+    const p = { actId: sh.actId, minutes: sh.minutes, inten: sh.inten, steps: sh.steps, customName: sh.customName, customStat: sh.customStat, day: sh.day };
+    if (sh.day !== U.dayKey() || sh.timeEdited) p.ts = tsOf(sh.day, sh.time);
+    if (orig) Object.assign(p, { keepElixir: !!orig.elixir, minusRaw: orig.day === sh.day ? orig.raw : 0 });
+    else if (sh.day !== U.dayKey()) p.noElixir = true; // an Elixir is for the next workout you do, not an old one
+    return p;
+  }
   PREVIEWS.act = function () {
     const sh = UI.sheet;
-    const c = E.calcActivity({ actId: sh.actId, minutes: sh.minutes, inten: sh.inten, steps: sh.steps, customName: sh.customName, customStat: sh.customStat });
+    const c = E.calcActivity(actParams(sh));
     if (!c) return '';
+    const orig = sh.editId && S().log.find(x => x.id === sh.editId), og = (orig && orig.gains) || {};
     const bd = c.breakdown;
     const parts = [['streak', bd.streak], ['class', bd.cls], ['END', bd.end], ['gear', bd.gear]].filter(x => x[1] > 0).map(x => `${x[0]} +${U.pct(x[1])}`);
     return `<div class="pv-grid">
@@ -842,9 +876,10 @@
       <div><small>Rift damage</small><b>${c.dmg ? `⚔ ${fmt(c.dmg)}` : '—'}</b>${c.dmg ? `<small>${U.pct(c.crit)} crit for ×2</small>` : ''}</div>
       <div><small>Burned</small><b>${fmt(c.kcal)}<small> kcal</small></b></div></div>
       <div class="pv-gains">${Object.keys(c.gains).map(k => {
-        const up = E.trainedStat(k, c.gains[k]) - E.trainedStat(k);
+        const up = E.trainedStat(k, c.gains[k] - (og[k] || 0)) - E.trainedStat(k); // an edit only adds the difference
         return `<span><i style="background:${A.STAT_INFO[k].color}"></i>${k} +${c.gains[k].toFixed(1)} training${up > 0 ? ` <b class="good-t" title="${k} goes up by ${up}">▲ +${up}</b>` : ''}</span>`;
       }).join('')}</div>
+      ${orig ? `<p class="muted small">Before this edit: +${fmt(orig.coins)} coins · +${fmt(orig.xp)} XP. Saving swaps it for the numbers above.</p>` : ''}
       ${c.reduced ? '<p class="warn-t small">⚠ Overtraining protection: you’ve already trained a lot today, so extra effort earns less (50%, then 20%).</p>' : ''}
       ${c.debt ? '<p class="bad-t small">☠ In debt: −20% XP until your coins are positive again.</p>' : ''}
       <details class="why"><summary>How is this calculated?</summary>
@@ -963,7 +998,7 @@
     el.textContent = text;
     const box = $('#toasts');
     box.appendChild(el);
-    while (box.children.length > 3) box.firstChild.remove(); // bursts (e.g. several achievements) stay readable
+    while (box.children.length > 4) box.firstChild.remove(); // bursts (e.g. several achievements) stay readable
     setTimeout(() => el.classList.add('out'), 2800);
     setTimeout(() => el.remove(), 3300);
   }
@@ -1070,6 +1105,7 @@
       <p><b>Coins = EP × (1 + bonuses)</b> · <b>XP = EP × 6 × (1 + bonuses)</b>. Bonuses come from your streak (+1%/day, max +30%), class, END stat, gear and the Well Rested buff.</p>
       <table><thead><tr><th>Example</th><th>Session</th><th>EP</th><th>Coins</th><th>XP</th></tr></thead><tbody>${actEx}</tbody></table>
       <p class="muted">Overtraining protection: the first 80 EP each day count fully, the next 80 at 50%, beyond that 20%.</p>
+      <p>Forgot to log something? When you log, pick the day (up to ${E.EDIT_DAYS - 1} days back) and the time, or use Journal → History → <b>Forgot to log?</b>. Tap ✎ on an activity from the last ${E.EDIT_DAYS} days to fix it, ✕ to delete it. Its coins, XP, stats and streak change to match, and an idle-day penalty for that day is refunded once it has training. Edits keep the original’s critical hit and Elixir, so they can’t be re-rolled. Daily Quests of earlier days stay as they were, and junk food can only be changed on the day itself.</p>
       <h3>2 · Meals & junk food</h3>
       <p><b>Meals are healthy by default.</b> Each day has breakfast, lunch and dinner, and each one counts as a healthy meal unless you log junk for it. When you log junk, pick the meal it replaced (or Snack, which replaces none). At midnight every healthy meal pays +${A.MEAL_REWARD.coins} coins, +${A.MEAL_REWARD.xp} XP and +${A.MEAL_REWARD.vit} VIT, on days you opened the app. So you only ever log the junk, and each junk item also costs coins:</p>
       <p><b>Penalty = kcal ÷ 12 × (0.5 + unhealthiness ÷ 10) × portion.</b> Roughly: you pay back what it takes to burn it off, scaled up by how unhealthy it is. Every extra junk item on the same day costs +20% more (binge penalty, up to +100%). Junk also heals the Rift boss (1.5× the penalty), drains VIT and breaks the daily Vow. You can go into debt (−20% XP until you recover).</p>
@@ -1152,6 +1188,7 @@
   const H = {};
   H.tab = el => {
     UI.tab = el.dataset.id;
+    if (UI.tab !== 'log') UI.logDay = null;
     UI.sheet = null; renderSheet();
     render();
     window.scrollTo(0, 0);
@@ -1163,8 +1200,25 @@
   H.closeSheet = () => closeSheet();
   H.openAct = el => {
     const id = el.dataset.id, last = UI.lastAct[id] || {};
-    UI.sheet = { type: 'act', actId: id, minutes: last.minutes || 30, inten: last.inten || 'moderate', steps: last.steps || 5000, customName: last.customName || '', customStat: last.customStat || 'STR' };
+    const day = E.editableDay(UI.logDay) ? UI.logDay : U.dayKey();
+    UI.sheet = { type: 'act', actId: id, minutes: last.minutes || 30, inten: last.inten || 'moderate', steps: last.steps || 5000, customName: last.customName || '', customStat: last.customStat || 'STR',
+      day, time: hmOf(Date.now()), timeEdited: false };
     renderSheet();
+  };
+  H.setDay = el => { UI.sheet.day = el.dataset.id; renderSheet(); };
+  H.whenOpen = () => { UI.sheet.whenOpen = true; renderSheet(); };
+  H.addForDay = el => { UI.logDay = el.dataset.id; UI.tab = 'log'; UI.logTab = 'train'; UI.sheet = null; renderSheet(); render(); window.scrollTo(0, 0); };
+  H.logDayOff = () => { UI.logDay = null; render(); };
+  H.editEntry = el => {
+    const e = S().log.find(x => x.id === el.dataset.id);
+    if (!E.canEdit(e)) return;
+    UI.sheet = { type: 'act', editId: e.id, actId: e.actId, minutes: Math.round(e.min) || 30, inten: e.inten || 'moderate', steps: e.steps || 5000,
+      customName: e.actId === 'custom' ? e.name : '', customStat: Object.keys(e.gains || {})[0] || 'STR', day: e.day, time: hmOf(e.ts), timeEdited: true };
+    renderSheet();
+  };
+  H.delEdit = () => {
+    if (!confirm('Delete this activity? Its coins, XP and stat gains will be reversed.')) return;
+    if (E.deleteEntry(UI.sheet.editId)) { closeSheet(); toast('Activity deleted'); }
   };
   H.setInten = el => { UI.sheet.inten = el.dataset.id; renderSheet(); };
   H.setStat = el => { UI.sheet.customStat = el.dataset.id; renderSheet(); };
@@ -1172,13 +1226,16 @@
   H.setSteps = el => { UI.sheet.steps = +el.dataset.id; renderSheet(); };
   H.setPortion = el => { UI.sheet.portion = el.dataset.id; renderSheet(); };
   H.confirmAct = () => {
-    const sh = UI.sheet;
-    const e = E.logActivity({ actId: sh.actId, minutes: sh.minutes, inten: sh.inten, steps: sh.steps, customName: sh.customName, customStat: sh.customStat });
-    if (!e) { toast('Enter at least 100 steps', 'bad'); return; }
-    UI.lastAct[sh.actId] = { minutes: sh.minutes, inten: sh.inten, steps: sh.steps, customName: sh.customName, customStat: sh.customStat };
+    const sh = UI.sheet, p = actParams(sh), coins0 = S().coins;
+    delete p.minusRaw;
+    const e = sh.editId ? E.editActivity(sh.editId, p) : E.logActivity(p);
+    if (!e) { toast(sh.actId === 'steps' ? 'Enter at least 100 steps' : 'That day can’t be changed any more', 'bad'); return; }
+    if (!sh.editId) UI.lastAct[sh.actId] = { minutes: sh.minutes, inten: sh.inten, steps: sh.steps, customName: sh.customName, customStat: sh.customStat };
+    UI.logDay = null;
     closeSheet();
     Sfx.play('log'); buzz(20);
-    toast(`${e.icon} ${e.name}: +${e.coins} coins · +${e.xp} XP${e.dmg ? ` · ⚔ ${e.dmg}${e.crit ? ' CRIT!' : ''}` : ''}`, e.crit ? 'gold' : 'good');
+    if (sh.editId) toast(`✎ ${e.name} saved${S().coins !== coins0 ? ` · ${U.signed(S().coins - coins0)} coins` : ''}`, 'good');
+    else toast(`${e.icon} ${e.name}${e.day !== U.dayKey() ? ` (${dayLabel(e.day)})` : ''}: +${e.coins} coins · +${e.xp} XP${e.dmg ? ` · ⚔ ${e.dmg}${e.crit ? ' CRIT!' : ''}` : ''}`, e.crit ? 'gold' : 'good');
   };
   H.openJunk = el => { UI.sheet = { type: 'junk', foodId: el.dataset.id, meal: E.mealNow(), portion: 'regular', customName: '', kcal: 300, u: 6 }; renderSheet(); };
   H.setMeal = el => { UI.sheet.meal = el.dataset.id; renderSheet(); };
@@ -1349,6 +1406,7 @@
     if (!el || !UI.sheet) return;
     const k = el.dataset.in;
     UI.sheet[k] = 'raw' in el.dataset ? el.value : el.type === 'range' || el.type === 'number' ? +el.value : el.value;
+    if (k === 'time') UI.sheet.timeEdited = true;
     if (k === 'minutes') { const o = $('#durv'); if (o) o.textContent = el.value; }
     if (k === 'u') { const o = $('#uv'); if (o) o.textContent = el.value; }
     updatePreview();
